@@ -1935,9 +1935,21 @@ function kingRays(game){
    const path=[];
    for(let i=1;i<8;i++){const to=square(files.indexOf(from[0])+dx*i,Number(from[1])-1+dy*i);if(!to)break;path.push(to)}
    if(!path.length)continue;
-   const blocker=path.findIndex(s=>game.get(s));
-   const clear=blocker<0?path.length:blocker;
-   rays.push({from,to:path[path.length-1],path,side,axis:true,clear});
+   const clear=path.findIndex(s=>game.get(s));
+   const openness=(clear<0?path.length:clear)/7;
+   let start=from,blockers=0;
+   const segment=(to,edge)=>({
+    from,start,to,side,axis:true,edge,dx,dy,blockers,
+    width:blockers?.045:.045+.08*openness,
+    opacity:blockers?.12+.08*Math.pow(.45,blockers-1):.44+.38*openness
+   });
+   for(const to of path){
+    if(!game.get(to))continue;
+    rays.push(segment(to,false));
+    start=to;
+    blockers++;
+   }
+   rays.push(segment(path[path.length-1],true));
   }
  }
  return rays;
@@ -2051,18 +2063,17 @@ function draw(){
   b.dataset.square=s;b.dataset.movable=String(p?.color===turn);b.onclick=event=>{if(!suppressClick||event.detail===0)inspectSquare(s)};squares.push(b);
  }
  el('grid').replaceChildren(...squares);const svg=el('rays');svg.replaceChildren();
- const openAxes=axes.filter(r=>r.clear>0).map(r=>({...r,to:r.path[Math.min(r.clear,r.path.length-1)],open:true}));
  const castles=view.castles.filter(c=>visible(c.side));
- const royalAxes=[...axes,...openAxes].filter(ray=>!castles.some(castle=>
+ const royalAxes=axes.filter(ray=>!castles.some(castle=>
   ray.from===castle.king&&ray.to[1]===castle.king[1]&&
-  Math.sign(files.indexOf(ray.to[0])-files.indexOf(ray.from[0]))===Math.sign(files.indexOf(castle.rook[0])-files.indexOf(castle.king[0]))));
+  ray.dx===Math.sign(files.indexOf(castle.rook[0])-files.indexOf(castle.king[0]))));
  const beams=[...royalAxes,...(!selected?changes:[])];
  for(const ray of beams){
   const c=ray.side??game.get(ray.from)?.color;if(!c||(mode!=='both'&&mode!==c))continue;
-  const [x1,y1]=point(ray.from);
+  const [x1,y1]=point(ray.start??ray.from);
   let [x2,y2]=point(ray.to);
-  if(ray.axis&&(!ray.open||ray.clear===ray.path.length)){
-   x2+=.5*Math.sign(x2-x1);y2+=.5*Math.sign(y2-y1);
+  if(ray.axis&&ray.edge){
+   x2+=.5*ray.dx;y2-=.5*ray.dy;
   }
   const color='hsl('+hue(c)+' 95% 74%)';
   if(ray.transition&&ray.type==='n'){
@@ -2084,9 +2095,8 @@ function draw(){
   line.style.setProperty('--ray-light',color);
   for(const [k,v] of Object.entries({x1,y1,x2,y2,stroke:'hsl('+hue(c,ray.type??game.get(ray.from).type)+' 95% 74%)','stroke-width':.075,'stroke-linecap':'round',opacity:.88}))line.setAttribute(k,v);
   if(ray.axis){
-   const openness=ray.open?ray.clear/7:0;
-   line.setAttribute('stroke-width',.045+.08*openness);
-   line.setAttribute('opacity',ray.open?.34+.43*openness:.20);
+   line.setAttribute('stroke-width',ray.width);
+   line.setAttribute('opacity',ray.opacity);
    if(c==='b')line.setAttribute('stroke','#23469c');
   }
   line.setAttribute('class','soft-ray'+(ray.transition?' light-'+ray.transition:''));
