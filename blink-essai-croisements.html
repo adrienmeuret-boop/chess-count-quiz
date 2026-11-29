@@ -142,7 +142,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .game-purpose{margin-top:16px;color:#c4bbb1;font-size:.875rem;line-height:1.45}
 .rewards-levels{display:grid;gap:6px;padding-inline-start:1.4rem}
 #rewards{width:min(860px,calc(100% - 16px))}.shield{position:relative}.galons{position:absolute;left:0;right:0;bottom:5px;display:flex;justify-content:center;gap:1px}.galons i{width:3px;height:3px;background:#29231b;border-radius:50%}.badge-levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:5px}.reward-cell{width:100%;display:grid;justify-items:center;gap:2px;padding:5px;font-size:.84rem}.shield{background:#46423e;color:#d5d0c9;clip-path:polygon(0 0,100% 0,94% 65%,50% 100%,6% 65%);width:24px;height:26px;text-align:center;font-weight:800}.rank-1 .shield{background:#ae754d;color:#261c17}.rank-2 .shield{background:#c1c9d1;color:#24303a}.rank-3 .shield{background:#e8b954;color:#453212}.reward-cell small{font-size:.72rem}.reward-scroll{overflow:auto}.reward-grid{width:100%;border-spacing:3px;font-size:.82rem}.reward-grid th{font-size:.78rem}.reward-grid thead th{text-align:center;vertical-align:middle}.reward-grid td{min-width:60px}
-</style></head><body><header class="topbar"><h1>Blink</h1><a href="blink.html">Retour au jeu</a></header><div id="status"></div><main><section><div id="frame"><div id="board" aria-label="Échiquier"></div><svg id="arrow" viewBox="0 0 8 8" aria-hidden="true"></svg></div></section><div class="play-sidebar"><section id="play-panel"><p id="question"></p><p id="clue"></p><div class="actions play-actions"><button class="primary" id="action"></button></div><p id="feedback" aria-live="polite"></p></section></div></main><script>function piecesFromFen(fen) {
+</style></head><body><header class="topbar"><h1>Blink</h1><a href="blink.html">Retour au jeu</a></header><div id="status"></div><main><section><div id="frame"><div id="board" aria-label="Échiquier"></div><svg id="arrow" viewBox="0 0 8 8" aria-hidden="true"></svg></div></section><div class="play-sidebar"><section id="play-panel"><p id="question"></p><div class="actions play-actions"><button class="primary" id="action"></button></div><p id="feedback" aria-live="polite"></p></section></div></main><script>function piecesFromFen(fen) {
  const squares = {};
  fen.split('/').forEach((row, index) => {
   let file = 0;
@@ -181,32 +181,32 @@ function pieceImage(piece) {
 const el=id=>document.getElementById(id);
 
 const positions=[{"fen":"r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4","moves":["c4f7"]},{"fen":"rnb1kbnr/ppp1pppp/8/3q4/8/2N5/PPPP1PPP/R1BQKBNR b KQkq - 1 3","moves":["d5e6","d5e5","d5e4","d5d2"]},{"fen":"r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4","moves":["h5f7","h5e5","c4f7"]},{"fen":"r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4","moves":[]},{"fen":"rnbqkb1r/ppp2ppp/4pn2/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 2 4","moves":["d1a4"]}];
-let index=0,source='',review=false;
+let index=0,review=false;
 const picks=new Set();
 function render(){
  const {fen,moves}=positions[index],white=fen.split(' ')[1]==='w',board=piecesFromFen(fen.split(' ')[0]);
  el('status').textContent=(index+1)+'/'+positions.length+' · Trait aux '+(white?'blancs':'noirs');
  el('question').textContent='Trouve tous les échecs.';
- el('clue').textContent='Touche une pièce puis sa destination.';
+ const targets=[...new Set(moves.map(move=>move.slice(2,4)))];
  el('board').replaceChildren();
  for(const rank of (white?'87654321':'12345678'))for(const file of (white?'abcdefgh':'hgfedcba')){
   const sq=file+rank,p=board[sq],btn=document.createElement('button');
   btn.className='sq'+((file.charCodeAt(0)-97+Number(rank))%2?' dark':'');
-  btn.disabled=review;btn.setAttribute('aria-label',sq);btn.setAttribute('aria-pressed',String(!review&&source===sq));
+  btn.disabled=review;btn.setAttribute('aria-label',sq);btn.setAttribute('aria-pressed',String(!review&&picks.has(sq)));
+  if(review && (targets.includes(sq)||picks.has(sq)))btn.classList.add(targets.includes(sq)?(picks.has(sq)?'correct-square':'missed-square'):'false-square');
   if(p){const glyph=document.createTextNode(pieces[p]);btn.append(glyph);pieceImage(p).then(src=>{if(src){const img=new Image();img.className='piece';img.alt='';img.src=src;glyph.replaceWith(img);}});}
   const coord=document.createElement('span');coord.className='coord';coord.textContent=sq;btn.append(coord);el('board').append(btn);
-  btn.onclick=()=>{if(p&&(p===p.toUpperCase())===white)source=source===sq?'':sq;
-   else if(source){const move=source+sq;if(picks.has(move))picks.delete(move);else picks.add(move);source='';}render();};
+  btn.onclick=()=>{if(picks.has(sq))picks.delete(sq);else picks.add(sq);render();};
  }
- const fmt=m=>m.slice(0,2)+' → '+m.slice(2);
  const feedback=el('feedback');feedback.replaceChildren();
  function row(msg,color){const line=document.createElement('div');line.textContent=msg;if(color)line.style.color=color;feedback.append(line);}
- if(review){const found=moves.filter(m=>picks.has(m)),wrong=[...picks].filter(m=>!moves.includes(m));
-  row(moves.length?'Échecs trouvés · '+found.length+'/'+moves.length:wrong.length?'Aucun échec possible':'Exact · Aucun échec');
-  for(const m of moves)row((picks.has(m)?'Trouvé · ':'Manqué · ')+fmt(m),picks.has(m)?'#9bc98d':'#ffa29a');
-  for(const m of wrong)row('Signalé à tort · '+fmt(m),'#ffd479');
- }else for(const m of picks){const chip=document.createElement('button');chip.textContent=fmt(m)+' ×';chip.setAttribute('aria-label','Retirer '+fmt(m));chip.onclick=()=>{picks.delete(m);render();};feedback.append(chip);}
- const action=el('action');action.hidden=false;action.disabled=!review&&!!source;action.textContent=review?(index===positions.length-1?'Rejouer':'Suivant'):picks.size?'Valider':'Aucun échec';
- action.onclick=()=>{if(review){index=(index+1)%positions.length;picks.clear();}review=!review;source='';render();};
+ if(review){
+  const found=targets.filter(sq=>picks.has(sq));
+  row(targets.length?'Cases trouvées · '+found.length+'/'+targets.length:picks.size?'Aucun échec possible':'Exact · Aucun échec');
+  for(const sq of targets)row((picks.has(sq)?'Trouvée · ':'Manquée · ')+sq,picks.has(sq)?'#9bc98d':'#ffa29a');
+  for(const sq of picks)if(!targets.includes(sq))row('Signalée à tort · '+sq,'#ffd479');
+ }
+ const action=el('action');action.hidden=false;action.disabled=false;action.textContent=review?(index===positions.length-1?'Rejouer':'Suivant'):picks.size?'Valider':'Aucun échec';
+ action.onclick=()=>{if(review){index=(index+1)%positions.length;picks.clear();}review=!review;render();};
 }
 render();</script></body></html>
