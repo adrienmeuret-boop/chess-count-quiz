@@ -144,11 +144,11 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 #rewards{width:min(860px,calc(100% - 16px))}.shield{position:relative}.galons{position:absolute;left:0;right:0;bottom:5px;display:flex;justify-content:center;gap:1px}.galons i{width:3px;height:3px;background:#29231b;border-radius:50%}.badge-levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:5px}.reward-cell{width:100%;display:grid;justify-items:center;gap:2px;padding:5px;font-size:.84rem}.shield{background:#46423e;color:#d5d0c9;clip-path:polygon(0 0,100% 0,94% 65%,50% 100%,6% 65%);width:24px;height:26px;text-align:center;font-weight:800}.rank-1 .shield{background:#ae754d;color:#261c17}.rank-2 .shield{background:#c1c9d1;color:#24303a}.rank-3 .shield{background:#e8b954;color:#453212}.reward-cell small{font-size:.72rem}.reward-scroll{overflow:auto}.reward-grid{width:100%;border-spacing:3px;font-size:.82rem}.reward-grid th{font-size:.78rem}.reward-grid thead th{text-align:center;vertical-align:middle}.reward-grid td{min-width:60px}
 #board{touch-action:none;user-select:none}.sq[data-light]:not([data-light="0"]){border:0;border-radius:0;box-shadow:inset 0 0 0 2px #f0d9b5}
 .sq.dark[data-light]:not([data-light="0"]){box-shadow:inset 0 0 0 2px #b58863}
-.sq[data-light="1"]{background-color:#edbd82}.sq.dark[data-light="1"]{background-color:#cb965e}
+.sq[data-light="1"]{background-color:#ffbe70}.sq.dark[data-light="1"]{background-color:#d78d42}
 .sq[data-light="2"]{background-color:#93bedd}.sq.dark[data-light="2"]{background-color:#6599bd}
 .sq[data-light="3"]{background-color:#c4a6d9}.sq.dark[data-light="3"]{background-color:#a182ba}
 .sq[data-light]:not([data-light="0"]) .coord{color:#302839;text-shadow:0 0 2px #fff}
-</style></head><body><header class="topbar"><h1>Blink</h1><a href="blink.html">Retour au jeu</a></header><div id="status"></div><main><section><div id="frame"><div id="board" aria-label="Échiquier"></div></div></section><div class="play-sidebar"><section id="play-panel"><p id="question"></p><div class="actions play-actions"><button class="primary" id="action"></button></div><p id="feedback" aria-live="polite"></p></section></div></main><script>function piecesFromFen(fen) {
+#feedback{white-space:pre-line}</style></head><body><header class="topbar"><h1>Blink</h1><a href="blink.html">Retour au jeu</a></header><div id="status"></div><main><section><div id="frame"><div id="board" aria-label="Échiquier"></div></div></section><div class="play-sidebar"><section id="play-panel"><p id="question"></p><div class="actions play-actions"><button class="primary" id="action"></button></div><p id="feedback" aria-live="polite"></p></section></div></main><script>function piecesFromFen(fen) {
  const squares = {};
  fen.split('/').forEach((row, index) => {
   let file = 0;
@@ -189,7 +189,7 @@ const el=id=>document.getElementById(id);
 const positions=[{"fen":"r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4","moves":["c4f7"]},{"fen":"6k1/5pp1/8/8/4N3/8/P7/K7 w - - 0 1","moves":["e4f6"]},{"fen":"rnb1kbnr/ppp1pppp/8/3q4/8/2N5/PPPP1PPP/R1BQKBNR b KQkq - 1 3","moves":["d5e6","d5e5","d5e4","d5d2"]},{"fen":"r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4","moves":["h5f7","h5e5","c4f7"]},{"fen":"r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4","moves":[]},{"fen":"rnbqkb1r/ppp2ppp/4pn2/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 2 4","moves":["d1a4"]}];
 let index=0,review=false,drag=null;
 const picks=new Set(),royal=new Set();
-let message='';
+let message='',phase='king',royalResult='';
 let board,king,order;
 const moveName=m=>m.slice(0,2)+' → '+m.slice(2);
 function setup(){
@@ -228,19 +228,23 @@ function royalRay(square){
  }
  return reached?end:null;
 }
+function toggle(set,key){if(set.has(key))set.delete(key);else set.add(key);}
+function expectedRays(){return new Set(positions[index].moves.map(m=>royalRay(m.slice(2))));}
+function compare(label,guesses,expected){
+ const missing=[...expected].filter(x=>!guesses.has(x)),extra=[...guesses].filter(x=>!expected.has(x));
+ const format=x=>x.length===4?x.slice(0,2)+' → '+x.slice(2):king+' → '+x;
+ return [label+' · '+(expected.size-missing.length)+'/'+expected.size,...(missing.length?['Manqués · '+missing.map(format).join(', ')]:[]),...(extra.length?['Signalés à tort · '+extra.map(format).join(', ')]:[])].join('  |  ');
+}
 function submitStroke(from,to){
  if(review||!from||!to||from===to)return;
- const moves=positions[index].moves,ray=royalRay(to),move=from+to;
- if(from===king && ray && moves.some(m=>royalRay(m.slice(2))===ray)){
-  royal.add(ray);message='Ligne ouverte.';
- }else if(from!==king && moves.includes(move) && royal.has(ray)){
-  if(picks.has(move))message='Déjà relié.';
-  else{
-   picks.add(move);review=picks.size===moves.length;
-   message=moves.some(m=>!picks.has(m)&&royalRay(m.slice(2))===ray)?'Échec relié.':'Ligne complète.';
-  }
- }else if(from!==king&&moves.includes(move))message='Pars d’abord de ton roi.';
- else message=from===king?'Essaie une autre direction.':'Essaie un autre tracé.';
+ if(phase==='king'){
+  if(from!==king)return;
+  toggle(royal,royalRay(to)||to);
+ }else{
+  const p=board[from];
+  if(!p||(p===p.toUpperCase())===(board[king]==='K'))return;
+  toggle(picks,from+to);
+ }
  paint();
 }
 function paint(){
@@ -249,14 +253,14 @@ function paint(){
  function shade(from,to,flag){
   for(const sq of pathSquares(from,to).slice(1))colors.set(sq,(colors.get(sq)||0)|flag);
  }
- for(const end of royal)shade(king,end,1);
- for(const move of picks)shade(move.slice(0,2),move.slice(2),2);
+ for(const end of (phase==='king'?royal:expectedRays()))shade(king,end,1);
+ for(const move of (review?moves:picks))shade(move.slice(0,2),move.slice(2),2);
  if(drag?.over&&drag.from!==drag.over)shade(drag.from,drag.over,drag.from===king?1:2);
  for(const cell of el('board').children)cell.dataset.light=colors.get(cell.dataset.square)||0;
- el('question').textContent=review?(index===positions.length-1?'Série réussie':'Position réussie'):(moves.some(m=>!picks.has(m)&&royal.has(royalRay(m.slice(2))))?'Relie chaque pièce adverse aux cases où elle peut donner échec sur cette ligne.':(royal.size?'Depuis ton roi, trace les lignes restantes.':'Depuis ton roi, trace les lignes vers les cases d’échec.'));
- const feedback=el('feedback');feedback.textContent=message;
- const a=el('action');a.hidden=!review&&(royal.size>0||picks.size>0);
- a.textContent=review?(index===positions.length-1?'Rejouer':'Suivant'):'Aucun échec';
+ el('question').textContent=review?'Bilan':phase==='king'?'Trace toutes les lignes ouvertes du roi menant à des échecs.':'Relie les pièces adverses à toutes leurs cases d’échec.';
+ el('feedback').textContent=message;
+ const a=el('action'),choices=phase==='king'?royal:picks;
+ a.textContent=review?(index===positions.length-1?'Rejouer':'Suivant'):choices.size?'Valider':'Aucun échec';
 }
 const grid=el('board');
 function hit(e){return document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-square]')?.dataset.square;}
@@ -266,9 +270,16 @@ grid.onpointermove=e=>{if(drag?.id===e.pointerId){const over=hit(e);if(over!==dr
 grid.onpointerup=e=>{if(drag?.id!==e.pointerId)return;const from=drag.from;drag=null;submitStroke(from,hit(e));paint();};
 grid.onpointercancel=()=>{drag=null;paint();};
 el('action').onclick=()=>{
- if(review){if(index===positions.length-1){index=0;}else index++;
-  picks.clear();royal.clear();review=false;message='';setup();return;}
- if(!positions[index].moves.length){review=true;message='Aucun échec possible.';}else message='Cherche encore une case d’échec.';
+ if(review){
+  index=(index+1)%positions.length;picks.clear();royal.clear();review=false;phase='king';message=royalResult='';setup();return;
+ }
+ const moves=positions[index].moves;
+ if(phase==='king'){
+  royalResult=compare('Lignes du roi',royal,expectedRays());
+  phase='pieces';review=!moves.length;message=review&&!royal.size?'Exact · Aucun échec':royalResult;
+ }else{
+  review=true;message=royalResult+'\n'+compare('Échecs',picks,new Set(moves));
+ }
  paint();
 };
 setup();</script></body></html>
