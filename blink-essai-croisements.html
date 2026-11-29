@@ -186,17 +186,18 @@ function pieceImage(piece) {
 
 const el=id=>document.getElementById(id);
 
-const positions=[{"fen":"r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4","moves":["c4f7"]},{"fen":"6k1/5pp1/8/8/4N3/8/P7/K7 w - - 0 1","moves":["e4f6"]},{"fen":"rnb1kbnr/ppp1pppp/8/3q4/8/2N5/PPPP1PPP/R1BQKBNR b KQkq - 1 3","moves":["d5e6","d5e5","d5e4","d5d2"]},{"fen":"r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4","moves":["h5f7","h5e5","c4f7"]},{"fen":"r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4","moves":[]},{"fen":"rnbqkb1r/ppp2ppp/4pn2/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 2 4","moves":["d1a4"]}];
+const positions=[{"fen":"rnbqk1nr/pppp1ppp/8/2b1p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3","moves":["c4f7"],"ownChecks":["c5f2"]},{"fen":"6k1/5pp1/8/8/4N3/8/P7/K7 w - - 0 1","moves":["e4f6"],"ownChecks":[]},{"fen":"rnb1kbnr/ppp1pppp/8/3q4/8/2N5/PPPP1PPP/R1BQKBNR b KQkq - 1 3","moves":["d5e6","d5e5","d5e4","d5d2"],"ownChecks":["f1b5"]},{"fen":"r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4","moves":["h5f7","h5e5","c4f7"],"ownChecks":[]},{"fen":"r1bqk2r/pppp1ppp/2n2n2/1Bb1p3/4P3/5N2/PPPP1PPP/RNBQ1RK1 w kq - 6 5","moves":[],"ownChecks":["c5f2"]},{"fen":"rnb1kbnr/pppp1ppp/8/4p2Q/4P2q/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3","moves":["h5f7","h5e5"],"ownChecks":["h4f2","h4e4"]}];
 let index=0,review=false,drag=null;
 const picks=new Set(),royal=new Set();
 let message='',phase='king',royalResult='';
-let board,king,order;
+let board,king,order,opponentKing=false;
+function checkingMoves(){return opponentKing?positions[index].ownChecks:positions[index].moves;}
 const moveName=m=>m.slice(0,2)+' → '+m.slice(2);
 function setup(){
  const [layout,side]=positions[index].fen.split(' '),white=side==='b';
- board=piecesFromFen(layout);king=Object.keys(board).find(s=>board[s]===(white?'K':'k'));
+ board=piecesFromFen(layout);king=Object.keys(board).find(s=>board[s]===((white!==opponentKing)?'K':'k'));
  order=[...(white?'87654321':'12345678')].flatMap(r=>[...(white?'abcdefgh':'hgfedcba')].map(f=>f+r));
- el('status').textContent='Cases d’échec · '+(index+1)+'/'+positions.length+' · Tu as les '+(white?'Blancs':'Noirs');
+ el('status').textContent='Cases d’échec · '+(index+1)+'/'+positions.length+' · Tu as les '+(white?'Blancs':'Noirs')+' · '+(opponentKing?'À toi de jouer':'À l’adversaire de jouer');
  el('board').replaceChildren();
  for(const [i,sq] of order.entries()){
   const b=document.createElement('button'),p=board[sq];b.dataset.square=sq;b.type='button';b.className='sq'+((i+Math.floor(i/8))%2?' dark':'');b.setAttribute('aria-label',sq);
@@ -229,7 +230,7 @@ function royalRay(square){
  return reached?end:null;
 }
 function toggle(set,key){if(set.has(key))set.delete(key);else set.add(key);}
-function expectedRays(){return new Set(positions[index].moves.map(m=>royalRay(m.slice(2))));}
+function expectedRays(){return new Set(checkingMoves().map(m=>royalRay(m.slice(2))));}
 function compare(label,guesses,expected){
  const missing=[...expected].filter(x=>!guesses.has(x)),extra=[...guesses].filter(x=>!expected.has(x));
  const format=x=>x.length===4?x.slice(0,2)+' → '+x.slice(2):king+' → '+x;
@@ -248,19 +249,20 @@ function submitStroke(from,to){
  paint();
 }
 function paint(){
- const moves=positions[index].moves;
+ const moves=checkingMoves();
  const colors=new Map();
  function shade(from,to,flag){
+  if(opponentKing)flag=3-flag;
   for(const sq of pathSquares(from,to).slice(1))colors.set(sq,(colors.get(sq)||0)|flag);
  }
  for(const end of (phase==='king'?royal:expectedRays()))shade(king,end,1);
  for(const move of (review?moves:picks))shade(move.slice(0,2),move.slice(2),2);
  if(drag?.over&&drag.from!==drag.over)shade(drag.from,drag.over,drag.from===king?1:2);
  for(const cell of el('board').children)cell.dataset.light=colors.get(cell.dataset.square)||0;
- el('question').textContent=review?'Bilan':phase==='king'?'Trace toutes les lignes ouvertes du roi menant à des échecs.':'Relie les pièces adverses à toutes leurs cases d’échec.';
+ el('question').textContent=review?'Bilan':phase==='king'?(opponentKing?'Depuis le roi adverse, trace toutes les lignes menant à tes échecs.':'Depuis ton roi, trace toutes les lignes menant aux échecs adverses.'):(opponentKing?'Relie tes pièces à toutes leurs cases d’échec.':'Relie les pièces adverses à toutes leurs cases d’échec.');
  el('feedback').textContent=message;
  const a=el('action'),choices=phase==='king'?royal:picks;
- a.textContent=review?(index===positions.length-1?'Rejouer':'Suivant'):choices.size?'Valider':'Aucun échec';
+ a.textContent=review?(!opponentKing?'Lire le roi adverse':index===positions.length-1?'Rejouer':'Position suivante'):choices.size?'Valider':'Aucun échec';
 }
 const grid=el('board');
 function hit(e){return document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-square]')?.dataset.square;}
@@ -270,7 +272,7 @@ grid.onpointermove=e=>{if(drag?.id===e.pointerId){const over=hit(e);if(over!==dr
 grid.onpointerup=e=>{if(drag?.id!==e.pointerId)return;const from=drag.from;drag=null;submitStroke(from,hit(e));paint();};
 grid.onpointercancel=()=>{drag=null;paint();};
 function finishPosition(){
- const rays=expectedRays(),checks=new Set(positions[index].moves);
+ const rays=expectedRays(),checks=new Set(checkingMoves());
  const errors=(given,expected)=>[...expected].filter(x=>!given.has(x)).length+[...given].filter(x=>!expected.has(x)).length;
  const faults=errors(royal,rays)+errors(picks,checks);
  review=true;phase='pieces';
@@ -279,9 +281,10 @@ function finishPosition(){
 }
 el('action').onclick=()=>{
  if(review){
-  index=(index+1)%positions.length;picks.clear();royal.clear();review=false;phase='king';message=royalResult='';setup();return;
+  if(opponentKing)index=(index+1)%positions.length;
+  opponentKing=!opponentKing;picks.clear();royal.clear();review=false;phase='king';message=royalResult='';setup();return;
  }
- const moves=positions[index].moves;
+ const moves=checkingMoves();
  if(phase==='king'){
   royalResult=compare('Lignes du roi',royal,expectedRays());
   if(!royal.size||!moves.length)finishPosition();
