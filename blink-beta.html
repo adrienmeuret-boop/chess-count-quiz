@@ -1657,15 +1657,15 @@ function paint(){
   shade(drag.from,royalPreview?(royalRay(drag.over)||drag.over):drag.over,royalPreview?1:2);
  }
  for(const cell of el('board').children)cell.dataset.light=colors.get(cell.dataset.square)||0;
- el('question').textContent=review?'Bilan':phase==='king'?(opponentKing?'Depuis le roi adverse, trace toutes les lignes menant à tes échecs.':'Depuis ton roi, trace toutes les lignes menant aux échecs adverses.'):(opponentKing?'Relie tes pièces à toutes leurs cases d’échec.':'Relie les pièces adverses à toutes leurs cases d’échec.');
+ el('question').textContent=review?(opponentKing?'Bilan · Roi adverse':'Bilan · Ton roi'):phase==='king'?(opponentKing?'Depuis le roi adverse, trace toutes les lignes menant à tes échecs.':'Depuis ton roi, trace toutes les lignes menant aux échecs adverses.'):(opponentKing?'Relie tes pièces à toutes leurs cases d’échec.':'Relie les pièces adverses à toutes leurs cases d’échec.');
  const feedback=el('feedback');
  if(feedback.dataset.message!==message||feedback.textContent!==message.split('\n').join('')){
   feedback.dataset.message=message;feedback.replaceChildren();
   for(const line of message.split('\n').filter(Boolean)){
    const row=document.createElement('div');row.textContent=line;
-   if(line.startsWith('Manqués')||line.startsWith('Position manquée'))row.className='feedback-bad';
+   if(line.startsWith('Manqués')||line.startsWith('Lecture manquée'))row.className='feedback-bad';
    else if(line.startsWith('Signalés'))row.className='feedback-false';
-   else if(line.startsWith('Exact')||line.startsWith('Position exacte'))row.className='feedback-good';
+   else if(line.startsWith('Exact')||line.startsWith('Lecture exacte'))row.className='feedback-good';
    feedback.append(row);
   }
  }
@@ -1701,12 +1701,12 @@ function finishPosition(){
    }
   }
  }
- if(!checks.size||!royal.size){totals.emptyChecks.total++;if(!checks.size&&!faults)totals.emptyChecks.correct++;}
+ if(!checks.size||!royal.size||(tried&&!picks.size)){totals.emptyChecks.total++;if(!checks.size&&!faults)totals.emptyChecks.correct++;}
  if(!checks.size){totals.expected++;if(!faults)totals.found++;}
  totals.ms+=Math.max(0,performance.now()-phaseStart);
  stopKingExposure(false);
  review=true;phase='pieces';
- const verdict=faults?'Position manquée · '+faults+' faute'+(faults>1?'s':''):checks.size?'Position exacte':'Exact · Aucun échec';
+ const verdict=faults?'Lecture manquée · '+faults+' faute'+(faults>1?'s':''):checks.size?'Lecture exacte':'Exact · Aucun échec';
  message=checks.size||faults?[verdict,royalResult,compare('Échecs',picks,checks)].join('\n'):verdict;
 }
 function act(){
