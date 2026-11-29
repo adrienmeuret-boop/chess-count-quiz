@@ -181,8 +181,10 @@ function pieceImage(piece) {
 const el=id=>document.getElementById(id);
 
 const positions=[{"fen":"r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4","moves":["c4f7"]},{"fen":"6k1/5pp1/8/8/4N3/8/P7/K7 w - - 0 1","moves":["e4f6"]},{"fen":"rnb1kbnr/ppp1pppp/8/3q4/8/2N5/PPPP1PPP/R1BQKBNR b KQkq - 1 3","moves":["d5e6","d5e5","d5e4","d5d2"]},{"fen":"r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4","moves":["h5f7","h5e5","c4f7"]},{"fen":"r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4","moves":[]},{"fen":"rnbqkb1r/ppp2ppp/4pn2/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 2 4","moves":["d1a4"]}];
-let index=0,review=false,target='',drag=null;
-const picks=new Set();
+let index=0,review=false,drag=null;
+const picks=new Set(),royal=new Set();
+const limit=3;
+let errors=0,message='';
 let board,king,order;
 const moveName=m=>m.slice(0,2)+' → '+m.slice(2);
 function setup(){
@@ -206,12 +208,17 @@ function mark(from,to,color,ring=false){
  for(const [key,value] of Object.entries({...attrs,stroke:color,'stroke-width':.07,opacity:.85}))node.setAttribute(key,value);
  svg.append(node);
 }
+function mistake(label){errors++;message=label+' · +1 erreur';if(errors>=limit)review=true;}
+function complete(){return positions[index].moves.every(m=>picks.has(m)&&royal.has(m.slice(2)));}
 function submitStroke(from,to){
  if(review||!from||!to||from===to)return;
- if(from===king){target=to;}
- else if(target===to&&board[from]&&(board[from]===board[from].toUpperCase())!==(board[king]==='K')){
-  const key=from+to;picks.add(key);target='';
- }
+ const moves=positions[index].moves;
+ const royalStroke=from===king;
+ const set=royalStroke?royal:picks,key=royalStroke?to:from+to;
+ if(set.has(key))message='Déjà tracée.';
+ else if(royalStroke?moves.some(m=>m.slice(2)===to):moves.includes(key)){
+  set.add(key);message='Ligne trouvée.';review=complete();
+ }else mistake(from+' → '+to);
  paint();
 }
 function paint(){
@@ -220,25 +227,27 @@ function paint(){
  for(const m of new Set(review?[...moves,...picks]:picks)){
   const from=m.slice(0,2),to=m.slice(2),knight=board[from]?.toLowerCase()==='n';
   const color=review?(moves.includes(m)?(picks.has(m)?'#238048':'#bf3934'):'#d19b13'):'#4679a6';
-  mark(king,to,color,knight);mark(from,to,color,knight);
+  if(review||picks.has(m))mark(from,to,color,knight);
   if(knight){const [x,y]=point(from),[u,v]=point(to);const node=document.createElementNS(el('arrow').namespaceURI,'path');node.setAttribute('d','M'+x+' '+y+' Q'+x+' '+v+' '+u+' '+v);node.setAttribute('fill','none');node.setAttribute('stroke',color);node.setAttribute('stroke-width','.045');el('arrow').append(node);}
  }
- if(target)mark(king,target,'#a76437');
+ for(const sq of new Set(review?moves.map(m=>m.slice(2)):royal))mark(king,sq,royal.has(sq)?'#a76437':'#bf3934',moves.filter(m=>m.slice(2)===sq).every(m=>board[m.slice(0,2)].toLowerCase()==='n'));
  if(drag?.over&&drag.over!==drag.from)mark(drag.from,drag.over,'#a76437');
- el('question').textContent=review?'Correction':target?'Relie une pièce adverse à '+target+'.':'Trace depuis ton roi vers une case d’échec.';
- const feedback=el('feedback');feedback.replaceChildren();
- function row(msg){const d=document.createElement('div');d.textContent=msg;feedback.append(d);}
- if(review){row(moves.length?'Lignes trouvées · '+moves.filter(m=>picks.has(m)).length+'/'+moves.length:'Aucun échec possible');
- for(const m of new Set([...moves,...picks]))row((!moves.includes(m)?'Signalée à tort · ':picks.has(m)?'Trouvée · ':'Manquée · ')+moveName(m));
- }else for(const m of picks){const b=document.createElement('button');b.textContent=moveName(m)+' ×';b.onclick=()=>{picks.delete(m);paint();};feedback.append(b);}
- const a=el('action');a.textContent=review?(index===positions.length-1?'Rejouer':'Suivant'):target?'Annuler le tracé':picks.size?'Valider':'Aucun échec';
+ el('question').textContent=review?(errors>=limit?'Session terminée':index===positions.length-1?'Série réussie':'Position réussie'):'Trace toutes les lignes du roi et des pièces adverses vers les cases d’échec.';
+ const feedback=el('feedback');feedback.textContent='Erreurs · '+errors+'/'+limit+(message?' — '+message:'');
+ const a=el('action');a.hidden=!review&&(royal.size>0||picks.size>0);
+ a.textContent=review?(errors>=limit||index===positions.length-1?'Rejouer':'Suivant'):'Aucun échec';
 }
 const grid=el('board');
 function hit(e){return document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-square]')?.dataset.square;}
-grid.onpointerdown=e=>{if(review||drag||e.button!==0)return;const from=hit(e);if(from!==king&&(!target||!board[from]||(board[from]===board[from].toUpperCase())===(board[king]==='K')))return;
+grid.onpointerdown=e=>{if(review||drag||e.button!==0)return;const from=hit(e);if(!from)return;
  e.preventDefault();drag={id:e.pointerId,from,over:from};grid.setPointerCapture(e.pointerId);};
 grid.onpointermove=e=>{if(drag?.id===e.pointerId){const over=hit(e);if(over!==drag.over){drag.over=over;paint();}}};
 grid.onpointerup=e=>{if(drag?.id!==e.pointerId)return;const from=drag.from;drag=null;submitStroke(from,hit(e));paint();};
 grid.onpointercancel=()=>{drag=null;paint();};
-el('action').onclick=()=>{if(review){index=(index+1)%positions.length;picks.clear();target='';review=false;setup();}else if(target){target='';paint();}else{review=true;paint();}};
+el('action').onclick=()=>{
+ if(review){if(errors>=limit||index===positions.length-1){index=0;errors=0;}else index++;
+  picks.clear();royal.clear();review=false;message='';setup();return;}
+ if(!positions[index].moves.length){review=true;message='Aucun échec possible.';}else mistake('Il reste un échec');
+ paint();
+};
 setup();</script></body></html>
