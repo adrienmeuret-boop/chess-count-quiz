@@ -209,16 +209,35 @@ function mark(from,to,color,ring=false){
  svg.append(node);
 }
 function mistake(label){errors++;message=label+' · +1 erreur';if(errors>=limit)review=true;}
-function complete(){return positions[index].moves.every(m=>picks.has(m)&&royal.has(m.slice(2)));}
+// A straight royal ray is identified by its last visible square. Knight jumps
+// use their landing square, since they have no intermediate squares.
+function royalRay(square){
+ const dx=square.charCodeAt(0)-king.charCodeAt(0),dy=Number(square[1])-Number(king[1]);
+ if(Math.abs(dx*dy)===2)return square;
+ if((!dx&&!dy)||(dx&&dy&&Math.abs(dx)!==Math.abs(dy)))return null;
+ let x=king.charCodeAt(0),y=Number(king[1]),end=null,reached=false;
+ while(true){
+  x+=Math.sign(dx);y+=Math.sign(dy);
+  if(x<97||x>104||y<1||y>8)break;
+  end=String.fromCharCode(x)+y;
+  if(end===square)reached=true;
+  if(board[end])break;
+ }
+ return reached?end:null;
+}
 function submitStroke(from,to){
  if(review||!from||!to||from===to)return;
- const moves=positions[index].moves;
- const royalStroke=from===king;
- const set=royalStroke?royal:picks,key=royalStroke?to:from+to;
- if(set.has(key))message='Déjà tracée.';
- else if(royalStroke?moves.some(m=>m.slice(2)===to):moves.includes(key)){
-  set.add(key);message='Ligne trouvée.';review=complete();
- }else mistake(from+' → '+to);
+ const moves=positions[index].moves,ray=royalRay(to),move=from+to;
+ if(from===king && ray && moves.some(m=>royalRay(m.slice(2))===ray)){
+  royal.add(ray);message='Ligne ouverte.';
+ }else if(from!==king && moves.includes(move) && royal.has(ray)){
+  if(picks.has(move))message='Déjà relié.';
+  else{
+   picks.add(move);review=picks.size===moves.length;
+   message=moves.some(m=>!picks.has(m)&&royalRay(m.slice(2))===ray)?'Échec relié.':'Ligne complète.';
+  }
+ }else if(from!==king&&moves.includes(move))mistake('Ouvre d’abord la ligne du roi');
+ else mistake(from+' → '+to);
  paint();
 }
 function paint(){
@@ -230,9 +249,11 @@ function paint(){
   if(review||picks.has(m))mark(from,to,color,knight);
   if(knight){const [x,y]=point(from),[u,v]=point(to);const node=document.createElementNS(el('arrow').namespaceURI,'path');node.setAttribute('d','M'+x+' '+y+' Q'+x+' '+v+' '+u+' '+v);node.setAttribute('fill','none');node.setAttribute('stroke',color);node.setAttribute('stroke-width','.045');el('arrow').append(node);}
  }
- for(const sq of new Set(review?moves.map(m=>m.slice(2)):royal))mark(king,sq,royal.has(sq)?'#a76437':'#bf3934',moves.filter(m=>m.slice(2)===sq).every(m=>board[m.slice(0,2)].toLowerCase()==='n'));
+ for(const end of new Set(review?moves.map(m=>royalRay(m.slice(2))):royal)){
+  if(end)mark(king,end,royal.has(end)?'#a76437':'#bf3934',Math.abs((king.charCodeAt(0)-end.charCodeAt(0))*(king[1]-end[1]))===2);
+ }
  if(drag?.over&&drag.over!==drag.from)mark(drag.from,drag.over,'#a76437');
- el('question').textContent=review?(errors>=limit?'Session terminée':index===positions.length-1?'Série réussie':'Position réussie'):'Trace toutes les lignes du roi et des pièces adverses vers les cases d’échec.';
+ el('question').textContent=review?(errors>=limit?'Session terminée':index===positions.length-1?'Série réussie':'Position réussie'):(moves.some(m=>!picks.has(m)&&royal.has(royalRay(m.slice(2))))?'Relie tous les échecs sur la ligne ouverte.':'Trace une ligne depuis ton roi.');
  const feedback=el('feedback');feedback.textContent='Erreurs · '+errors+'/'+limit+(message?' — '+message:'');
  const a=el('action');a.hidden=!review&&(royal.size>0||picks.size>0);
  a.textContent=review?(errors>=limit||index===positions.length-1?'Rejouer':'Suivant'):'Aucun échec';
