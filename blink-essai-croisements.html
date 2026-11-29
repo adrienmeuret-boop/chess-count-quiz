@@ -142,8 +142,9 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .game-purpose{margin-top:16px;color:#c4bbb1;font-size:.875rem;line-height:1.45}
 .rewards-levels{display:grid;gap:6px;padding-inline-start:1.4rem}
 #rewards{width:min(860px,calc(100% - 16px))}.shield{position:relative}.galons{position:absolute;left:0;right:0;bottom:5px;display:flex;justify-content:center;gap:1px}.galons i{width:3px;height:3px;background:#29231b;border-radius:50%}.badge-levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:5px}.reward-cell{width:100%;display:grid;justify-items:center;gap:2px;padding:5px;font-size:.84rem}.shield{background:#46423e;color:#d5d0c9;clip-path:polygon(0 0,100% 0,94% 65%,50% 100%,6% 65%);width:24px;height:26px;text-align:center;font-weight:800}.rank-1 .shield{background:#ae754d;color:#261c17}.rank-2 .shield{background:#c1c9d1;color:#24303a}.rank-3 .shield{background:#e8b954;color:#453212}.reward-cell small{font-size:.72rem}.reward-scroll{overflow:auto}.reward-grid{width:100%;border-spacing:3px;font-size:.82rem}.reward-grid th{font-size:.78rem}.reward-grid thead th{text-align:center;vertical-align:middle}.reward-grid td{min-width:60px}
-#board{touch-action:none;user-select:none}.sq[data-light]:not([data-light="0"]){border:3px solid transparent;background-clip:padding-box;border-radius:6px}
-.sq[data-light="1"]{background-color:#ffbe70}.sq.dark[data-light="1"]{background-color:#d78d42}
+#board{touch-action:none;user-select:none}.sq[data-light]:not([data-light="0"]){border:0;border-radius:0;box-shadow:inset 0 0 0 2px #f0d9b5}
+.sq.dark[data-light]:not([data-light="0"]){box-shadow:inset 0 0 0 2px #b58863}
+.sq[data-light="1"]{background-color:#edbd82}.sq.dark[data-light="1"]{background-color:#cb965e}
 .sq[data-light="2"]{background-color:#93bedd}.sq.dark[data-light="2"]{background-color:#6599bd}
 .sq[data-light="3"]{background-color:#c4a6d9}.sq.dark[data-light="3"]{background-color:#a182ba}
 .sq[data-light]:not([data-light="0"]) .coord{color:#302839;text-shadow:0 0 2px #fff}
@@ -246,7 +247,7 @@ function paint(){
  const moves=positions[index].moves;
  const colors=new Map();
  function shade(from,to,flag){
-  for(const sq of pathSquares(from,to))colors.set(sq,(colors.get(sq)||0)|flag);
+  for(const sq of pathSquares(from,to).slice(1))colors.set(sq,(colors.get(sq)||0)|flag);
  }
  for(const end of royal)shade(king,end,1);
  for(const move of picks)shade(move.slice(0,2),move.slice(2),2);
