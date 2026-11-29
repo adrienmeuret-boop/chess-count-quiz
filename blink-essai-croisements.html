@@ -1,4 +1,4 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Blink · Essai croisements</title><style>
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Blink · Trouve tous les échecs</title><style>
 :root{color-scheme:dark;background:#181b19;color:#f5f1e6;font:17px system-ui;--accent:#eab66b}
 body{max-width:1040px;margin:0 auto;padding:clamp(16px,4vw,44px)}
 h1{font-size:clamp(2rem,5vw,3.5rem);margin:0 0 14px;line-height:1}
@@ -153,21 +153,6 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
  });
  return squares;
 }
-const examples=[
- {fen:'8/5p2/8/p7/7p/6k1/1B3P2/1K6',piece:'b2',king:'g3',p:[1,1],k:[-1,1],clue:'Suis les deux diagonales, celle du fou b2 et celle du roi g3.'},
- {fen:'7K/6p1/1R6/2p5/8/1P6/5k2/8',piece:'b6',king:'f2',p:[1,0],k:[0,1],clue:'Suis la rangée de la tour b6 et la colonne du roi f2.'},
- {fen:'6k1/2p2p2/8/2p5/7P/8/2Q2P2/1K6',piece:'c2',king:'g8',p:[1,1],k:[0,-1],clue:'Suis la diagonale montante vers la droite de la dame c2 et la colonne du roi g8.'}
-];
-function ray(board,origin,[dx,dy]){
- const squares=[];let x=origin.charCodeAt(0)-97,y=Number(origin[1]);
- for(x+=dx,y+=dy;x>=0&&x<8&&y>=1&&y<=8;x+=dx,y+=dy){
-  const sq=String.fromCharCode(97+x)+y;squares.push(sq);if(board[sq])break;
- }
- return squares;
-}
-function geometry(ex){const board=piecesFromFen(ex.fen),a=ray(board,ex.piece,ex.p),b=ray(board,ex.king,ex.k);
- return {board,a,b,hits:a.filter(sq=>b.includes(sq)&&!board[sq])};
-}
 const pieces = {K:'♔',Q:'♕',R:'♖',B:'♗',N:'♘',P:'♙',k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};
 const pieceCode = char => (char === char.toUpperCase() ? 'w' : 'b') + char.toUpperCase();
 const pieceSources = code => [
@@ -195,35 +180,33 @@ function pieceImage(piece) {
 
 const el=id=>document.getElementById(id);
 
-let index=0,pick='',done=false;
+const positions=[{"fen":"r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4","moves":["c4f7"]},{"fen":"rnb1kbnr/ppp1pppp/8/3q4/8/2N5/PPPP1PPP/R1BQKBNR b KQkq - 1 3","moves":["d5e6","d5e5","d5e4","d5d2"]},{"fen":"r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4","moves":["h5f7","h5e5","c4f7"]},{"fen":"r1bqkbnr/1ppp1ppp/p1n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4","moves":[]},{"fen":"rnbqkb1r/ppp2ppp/4pn2/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 2 4","moves":["d1a4"]}];
+let index=0,source='',review=false;
+const picks=new Set();
 function render(){
- const ex=examples[index],{board,a,b,hits}=geometry(ex),target=hits[0];
- const coords=sq=>[sq.charCodeAt(0)-96.5,8.5-Number(sq[1])];
- el('status').textContent='Croisements · '+(index+1)+'/3 · '+['Deux lignes visibles','Une ligne visible','À toi de voir'][index];
- el('question').textContent='Sur quelle case les deux lignes se croisent ?';
- el('clue').textContent=ex.clue;
+ const {fen,moves}=positions[index],white=fen.split(' ')[1]==='w',board=piecesFromFen(fen.split(' ')[0]);
+ el('status').textContent=(index+1)+'/'+positions.length+' · Trait aux '+(white?'blancs':'noirs');
+ el('question').textContent='Trouve tous les échecs.';
+ el('clue').textContent='Touche une pièce puis sa destination.';
  el('board').replaceChildren();
- for(let y=8;y>0;y--)for(let x=0;x<8;x++){
-  const sq=String.fromCharCode(97+x)+y,p=board[sq],btn=document.createElement('button');
-  btn.className='sq'+((8-y+x)%2?' dark':'');btn.disabled=done;btn.setAttribute('aria-label',sq);btn.setAttribute('aria-pressed',String(!done&&pick===sq));
-  if(sq===ex.king||sq===ex.piece)btn.classList.add('focus-square');
-  if(done&&sq===target)btn.classList.add(pick===target?'correct-square':'missed-square');
-  if(done&&sq===pick&&pick!==target)btn.classList.add('false-square');
+ for(const rank of (white?'87654321':'12345678'))for(const file of (white?'abcdefgh':'hgfedcba')){
+  const sq=file+rank,p=board[sq],btn=document.createElement('button');
+  btn.className='sq'+((file.charCodeAt(0)-97+Number(rank))%2?' dark':'');
+  btn.disabled=review;btn.setAttribute('aria-label',sq);btn.setAttribute('aria-pressed',String(!review&&source===sq));
   if(p){const glyph=document.createTextNode(pieces[p]);btn.append(glyph);pieceImage(p).then(src=>{if(src){const img=new Image();img.className='piece';img.alt='';img.src=src;glyph.replaceWith(img);}});}
   const coord=document.createElement('span');coord.className='coord';coord.textContent=sq;btn.append(coord);el('board').append(btn);
-  btn.onclick=()=>{pick=sq;done=true;render();};
+  btn.onclick=()=>{if(p&&(p===p.toUpperCase())===white)source=source===sq?'':sq;
+   else if(source){const move=source+sq;if(picks.has(move))picks.delete(move);else picks.add(move);source='';}render();};
  }
- const svg=el('arrow');svg.replaceChildren();
- function draw(origin,squares,color,dash){
-  const [x,y]=coords(origin),[u,v]=coords(squares.at(-1));
-  const line=document.createElementNS(svg.namespaceURI,'line');
-  for(const [key,val] of Object.entries({x1:x,y1:y,x2:u,y2:v,stroke:color,'stroke-width':.085,'stroke-opacity':.85,'stroke-linecap':'round'}))line.setAttribute(key,val);
-  if(dash)line.setAttribute('stroke-dasharray','.15 .11');svg.append(line);
- }
- if(done||index<2)draw(ex.piece,a,'#ab361f',false);
- if(done||index===0)draw(ex.king,b,'#295786',true);
- el('feedback').textContent=done?(pick===target?'Exact, ':'Le croisement est en ')+target+'.':'';
- el('action').hidden=!done;el('action').textContent=index===2?'Rejouer':'Suivant';
- el('action').onclick=()=>{index=(index+1)%examples.length;pick='';done=false;render();};
+ const fmt=m=>m.slice(0,2)+' → '+m.slice(2);
+ const feedback=el('feedback');feedback.replaceChildren();
+ function row(msg,color){const line=document.createElement('div');line.textContent=msg;if(color)line.style.color=color;feedback.append(line);}
+ if(review){const found=moves.filter(m=>picks.has(m)),wrong=[...picks].filter(m=>!moves.includes(m));
+  row(moves.length?'Échecs trouvés · '+found.length+'/'+moves.length:wrong.length?'Aucun échec possible':'Exact · Aucun échec');
+  for(const m of moves)row((picks.has(m)?'Trouvé · ':'Manqué · ')+fmt(m),picks.has(m)?'#9bc98d':'#ffa29a');
+  for(const m of wrong)row('Signalé à tort · '+fmt(m),'#ffd479');
+ }else for(const m of picks){const chip=document.createElement('button');chip.textContent=fmt(m)+' ×';chip.setAttribute('aria-label','Retirer '+fmt(m));chip.onclick=()=>{picks.delete(m);render();};feedback.append(chip);}
+ const action=el('action');action.hidden=false;action.disabled=!review&&!!source;action.textContent=review?(index===positions.length-1?'Rejouer':'Suivant'):picks.size?'Valider':'Aucun échec';
+ action.onclick=()=>{if(review){index=(index+1)%positions.length;picks.clear();}review=!review;source='';render();};
 }
 render();</script></body></html>
