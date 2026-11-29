@@ -219,15 +219,14 @@ function royalRay(square){
  const dx=square.charCodeAt(0)-king.charCodeAt(0),dy=Number(square[1])-Number(king[1]);
  if(Math.abs(dx*dy)===2)return square;
  if((!dx&&!dy)||(dx&&dy&&Math.abs(dx)!==Math.abs(dy)))return null;
- let x=king.charCodeAt(0),y=Number(king[1]),end=null,reached=false;
+ let x=king.charCodeAt(0),y=Number(king[1]),end=null;
  while(true){
   x+=Math.sign(dx);y+=Math.sign(dy);
   if(x<97||x>104||y<1||y>8)break;
   end=String.fromCharCode(x)+y;
-  if(end===square)reached=true;
   if(board[end])break;
  }
- return reached?end:null;
+ return end;
 }
 function toggle(set,key){if(set.has(key))set.delete(key);else set.add(key);}
 function expectedRays(){return new Set(checkingMoves().map(m=>royalRay(m.slice(2))));}
@@ -257,7 +256,10 @@ function paint(){
  }
  for(const end of (phase==='king'?royal:expectedRays()))shade(king,end,1);
  for(const move of (review?moves:picks))shade(move.slice(0,2),move.slice(2),2);
- if(drag?.over&&drag.from!==drag.over)shade(drag.from,drag.over,drag.from===king?1:2);
+ if(drag?.over&&drag.from!==drag.over){
+  const royalPreview=phase==='king'&&drag.from===king;
+  shade(drag.from,royalPreview?(royalRay(drag.over)||drag.over):drag.over,royalPreview?1:2);
+ }
  for(const cell of el('board').children)cell.dataset.light=colors.get(cell.dataset.square)||0;
  el('question').textContent=review?'Bilan':phase==='king'?(opponentKing?'Depuis le roi adverse, trace toutes les lignes menant à tes échecs.':'Depuis ton roi, trace toutes les lignes menant aux échecs adverses.'):(opponentKing?'Relie tes pièces à toutes leurs cases d’échec.':'Relie les pièces adverses à toutes leurs cases d’échec.');
  el('feedback').textContent=message;
@@ -265,11 +267,17 @@ function paint(){
  a.textContent=review?(!opponentKing?'Lire le roi adverse':index===positions.length-1?'Rejouer':'Position suivante'):choices.size?'Valider':'Aucun échec';
 }
 const grid=el('board');
-function hit(e){return document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-square]')?.dataset.square;}
+function hit(e){
+ const square=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-square]')?.dataset.square;
+ if(square||phase!=='king'||drag?.from!==king)return square;
+ const rect=grid.getBoundingClientRect();
+ const cell=(offset,size)=>Math.max(0,Math.min(7,Math.floor(8*offset/size)));
+ return order[8*cell(e.clientY-rect.top,rect.height)+cell(e.clientX-rect.left,rect.width)];
+}
 grid.onpointerdown=e=>{if(review||drag||e.button!==0)return;const from=hit(e);if(!from)return;
  e.preventDefault();drag={id:e.pointerId,from,over:from};grid.setPointerCapture(e.pointerId);};
 grid.onpointermove=e=>{if(drag?.id===e.pointerId){const over=hit(e);if(over!==drag.over){drag.over=over;paint();}}};
-grid.onpointerup=e=>{if(drag?.id!==e.pointerId)return;const from=drag.from;drag=null;submitStroke(from,hit(e));paint();};
+grid.onpointerup=e=>{if(drag?.id!==e.pointerId)return;const from=drag.from,to=hit(e);drag=null;submitStroke(from,to);paint();};
 grid.onpointercancel=()=>{drag=null;paint();};
 function finishPosition(){
  const rays=expectedRays(),checks=new Set(checkingMoves());
