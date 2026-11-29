@@ -269,6 +269,14 @@ grid.onpointerdown=e=>{if(review||drag||e.button!==0)return;const from=hit(e);if
 grid.onpointermove=e=>{if(drag?.id===e.pointerId){const over=hit(e);if(over!==drag.over){drag.over=over;paint();}}};
 grid.onpointerup=e=>{if(drag?.id!==e.pointerId)return;const from=drag.from;drag=null;submitStroke(from,hit(e));paint();};
 grid.onpointercancel=()=>{drag=null;paint();};
+function finishPosition(){
+ const rays=expectedRays(),checks=new Set(positions[index].moves);
+ const errors=(given,expected)=>[...expected].filter(x=>!given.has(x)).length+[...given].filter(x=>!expected.has(x)).length;
+ const faults=errors(royal,rays)+errors(picks,checks);
+ review=true;phase='pieces';
+ const verdict=faults?'Position manquée · '+faults+' faute'+(faults>1?'s':''):checks.size?'Position exacte':'Exact · Aucun échec';
+ message=checks.size||faults?[verdict,royalResult,compare('Échecs',picks,checks)].join('\n'):verdict;
+}
 el('action').onclick=()=>{
  if(review){
   index=(index+1)%positions.length;picks.clear();royal.clear();review=false;phase='king';message=royalResult='';setup();return;
@@ -276,9 +284,10 @@ el('action').onclick=()=>{
  const moves=positions[index].moves;
  if(phase==='king'){
   royalResult=compare('Lignes du roi',royal,expectedRays());
-  phase='pieces';review=!moves.length;message=review&&!royal.size?'Exact · Aucun échec':royalResult;
+  if(!royal.size||!moves.length)finishPosition();
+  else{phase='pieces';message=royalResult;}
  }else{
-  review=true;message=royalResult+'\n'+compare('Échecs',picks,new Set(moves));
+  finishPosition();
  }
  paint();
 };
