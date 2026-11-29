@@ -251,7 +251,7 @@ function paint(){
   if(end)mark(king,end,royal.has(end)?'#a76437':'#bf3934',Math.abs((king.charCodeAt(0)-end.charCodeAt(0))*(king[1]-end[1]))===2);
  }
  if(drag?.over&&drag.over!==drag.from)mark(drag.from,drag.over,'#a76437');
- el('question').textContent=review?(index===positions.length-1?'Série réussie':'Position réussie'):(moves.some(m=>!picks.has(m)&&royal.has(royalRay(m.slice(2))))?'Relie chaque pièce adverse aux cases où elle peut donner échec sur cette ligne.':(royal.size?'Depuis ton roi, trace une autre ligne d’échec.':'Depuis ton roi, trace une ligne vers une case d’échec.'));
+ el('question').textContent=review?(index===positions.length-1?'Série réussie':'Position réussie'):(moves.some(m=>!picks.has(m)&&royal.has(royalRay(m.slice(2))))?'Relie chaque pièce adverse aux cases où elle peut donner échec sur cette ligne.':(royal.size?'Depuis ton roi, trace les lignes restantes.':'Depuis ton roi, trace les lignes vers les cases d’échec.'));
  const feedback=el('feedback');feedback.textContent=message;
  const a=el('action');a.hidden=!review&&(royal.size>0||picks.size>0);
  a.textContent=review?(index===positions.length-1?'Rejouer':'Suivant'):'Aucun échec';
