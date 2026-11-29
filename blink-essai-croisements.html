@@ -142,9 +142,10 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .game-purpose{margin-top:16px;color:#c4bbb1;font-size:.875rem;line-height:1.45}
 .rewards-levels{display:grid;gap:6px;padding-inline-start:1.4rem}
 #rewards{width:min(860px,calc(100% - 16px))}.shield{position:relative}.galons{position:absolute;left:0;right:0;bottom:5px;display:flex;justify-content:center;gap:1px}.galons i{width:3px;height:3px;background:#29231b;border-radius:50%}.badge-levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:5px}.reward-cell{width:100%;display:grid;justify-items:center;gap:2px;padding:5px;font-size:.84rem}.shield{background:#46423e;color:#d5d0c9;clip-path:polygon(0 0,100% 0,94% 65%,50% 100%,6% 65%);width:24px;height:26px;text-align:center;font-weight:800}.rank-1 .shield{background:#ae754d;color:#261c17}.rank-2 .shield{background:#c1c9d1;color:#24303a}.rank-3 .shield{background:#e8b954;color:#453212}.reward-cell small{font-size:.72rem}.reward-scroll{overflow:auto}.reward-grid{width:100%;border-spacing:3px;font-size:.82rem}.reward-grid th{font-size:.78rem}.reward-grid thead th{text-align:center;vertical-align:middle}.reward-grid td{min-width:60px}
-#board{touch-action:none;user-select:none}#arrow{z-index:3}.sq[data-light="1"]{background:#eeb268}.sq.dark[data-light="1"]{background:#cf904e}
-.sq[data-light="2"]{background:#93bedd}.sq.dark[data-light="2"]{background:#749dbd}
-.sq[data-light="3"]{background:#c4a6d9}.sq.dark[data-light="3"]{background:#a98cbd}
+#board{touch-action:none;user-select:none}.sq[data-light]:not([data-light="0"]){border:3px solid transparent;background-clip:padding-box;border-radius:6px}
+.sq[data-light="1"]{background-color:#ffbe70}.sq.dark[data-light="1"]{background-color:#d78d42}
+.sq[data-light="2"]{background-color:#93bedd}.sq.dark[data-light="2"]{background-color:#6599bd}
+.sq[data-light="3"]{background-color:#c4a6d9}.sq.dark[data-light="3"]{background-color:#a182ba}
 .sq[data-light]:not([data-light="0"]) .coord{color:#302839;text-shadow:0 0 2px #fff}
 </style></head><body><header class="topbar"><h1>Blink</h1><a href="blink.html">Retour au jeu</a></header><div id="status"></div><main><section><div id="frame"><div id="board" aria-label="Échiquier"></div></div></section><div class="play-sidebar"><section id="play-panel"><p id="question"></p><div class="actions play-actions"><button class="primary" id="action"></button></div><p id="feedback" aria-live="polite"></p></section></div></main><script>function piecesFromFen(fen) {
  const squares = {};
