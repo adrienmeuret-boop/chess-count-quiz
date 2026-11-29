@@ -142,7 +142,11 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .game-purpose{margin-top:16px;color:#c4bbb1;font-size:.875rem;line-height:1.45}
 .rewards-levels{display:grid;gap:6px;padding-inline-start:1.4rem}
 #rewards{width:min(860px,calc(100% - 16px))}.shield{position:relative}.galons{position:absolute;left:0;right:0;bottom:5px;display:flex;justify-content:center;gap:1px}.galons i{width:3px;height:3px;background:#29231b;border-radius:50%}.badge-levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:5px}.reward-cell{width:100%;display:grid;justify-items:center;gap:2px;padding:5px;font-size:.84rem}.shield{background:#46423e;color:#d5d0c9;clip-path:polygon(0 0,100% 0,94% 65%,50% 100%,6% 65%);width:24px;height:26px;text-align:center;font-weight:800}.rank-1 .shield{background:#ae754d;color:#261c17}.rank-2 .shield{background:#c1c9d1;color:#24303a}.rank-3 .shield{background:#e8b954;color:#453212}.reward-cell small{font-size:.72rem}.reward-scroll{overflow:auto}.reward-grid{width:100%;border-spacing:3px;font-size:.82rem}.reward-grid th{font-size:.78rem}.reward-grid thead th{text-align:center;vertical-align:middle}.reward-grid td{min-width:60px}
-#board{touch-action:none;user-select:none}#arrow{z-index:3}</style></head><body><header class="topbar"><h1>Blink</h1><a href="blink.html">Retour au jeu</a></header><div id="status"></div><main><section><div id="frame"><div id="board" aria-label="Échiquier"></div><svg id="arrow" viewBox="0 0 8 8" aria-hidden="true"></svg></div></section><div class="play-sidebar"><section id="play-panel"><p id="question"></p><div class="actions play-actions"><button class="primary" id="action"></button></div><p id="feedback" aria-live="polite"></p></section></div></main><script>function piecesFromFen(fen) {
+#board{touch-action:none;user-select:none}#arrow{z-index:3}.sq[data-light="1"]{background:#eeb268}.sq.dark[data-light="1"]{background:#cf904e}
+.sq[data-light="2"]{background:#93bedd}.sq.dark[data-light="2"]{background:#749dbd}
+.sq[data-light="3"]{background:#c4a6d9}.sq.dark[data-light="3"]{background:#a98cbd}
+.sq[data-light]:not([data-light="0"]) .coord{color:#302839;text-shadow:0 0 2px #fff}
+</style></head><body><header class="topbar"><h1>Blink</h1><a href="blink.html">Retour au jeu</a></header><div id="status"></div><main><section><div id="frame"><div id="board" aria-label="Échiquier"></div></div></section><div class="play-sidebar"><section id="play-panel"><p id="question"></p><div class="actions play-actions"><button class="primary" id="action"></button></div><p id="feedback" aria-live="polite"></p></section></div></main><script>function piecesFromFen(fen) {
  const squares = {};
  fen.split('/').forEach((row, index) => {
   let file = 0;
@@ -199,13 +203,12 @@ function setup(){
  }
  paint();
 }
-function point(s){const i=order.indexOf(s);return [i%8+.5,Math.floor(i/8)+.5];}
-function mark(from,to,color,ring=false){
- const [x,y]=point(from),[u,v]=point(to),svg=el('arrow');
- const node=document.createElementNS(svg.namespaceURI,ring?'circle':'line');
- const attrs=ring?{cx:u,cy:v,r:.32,fill:'none'}:{x1:x,y1:y,x2:u,y2:v,'stroke-linecap':'round'};
- for(const [key,value] of Object.entries({...attrs,stroke:color,'stroke-width':.07,opacity:.85}))node.setAttribute(key,value);
- svg.append(node);
+function pathSquares(from,to){
+ const x=from.charCodeAt(0),y=Number(from[1]);
+ const dx=to.charCodeAt(0)-x,dy=Number(to[1])-y;
+ if(dx&&dy&&Math.abs(dx)!==Math.abs(dy))return [from,to];
+ return Array.from({length:Math.max(Math.abs(dx),Math.abs(dy))+1},(_,i)=>
+  String.fromCharCode(x+i*Math.sign(dx))+(y+i*Math.sign(dy)));
 }
 // A straight royal ray is identified by its last visible square. Knight jumps
 // use their landing square, since they have no intermediate squares.
@@ -240,17 +243,14 @@ function submitStroke(from,to){
 }
 function paint(){
  const moves=positions[index].moves;
- el('arrow').replaceChildren();
- for(const m of new Set(review?[...moves,...picks]:picks)){
-  const from=m.slice(0,2),to=m.slice(2),knight=board[from]?.toLowerCase()==='n';
-  const color=review?(moves.includes(m)?(picks.has(m)?'#238048':'#bf3934'):'#d19b13'):'#4679a6';
-  if(review||picks.has(m))mark(from,to,color,knight);
-  if(knight){const [x,y]=point(from),[u,v]=point(to);const node=document.createElementNS(el('arrow').namespaceURI,'path');node.setAttribute('d','M'+x+' '+y+' Q'+x+' '+v+' '+u+' '+v);node.setAttribute('fill','none');node.setAttribute('stroke',color);node.setAttribute('stroke-width','.045');el('arrow').append(node);}
+ const colors=new Map();
+ function shade(from,to,flag){
+  for(const sq of pathSquares(from,to))colors.set(sq,(colors.get(sq)||0)|flag);
  }
- for(const end of new Set(review?moves.map(m=>royalRay(m.slice(2))):royal)){
-  if(end)mark(king,end,royal.has(end)?'#a76437':'#bf3934',Math.abs((king.charCodeAt(0)-end.charCodeAt(0))*(king[1]-end[1]))===2);
- }
- if(drag?.over&&drag.over!==drag.from)mark(drag.from,drag.over,'#a76437');
+ for(const end of royal)shade(king,end,1);
+ for(const move of picks)shade(move.slice(0,2),move.slice(2),2);
+ if(drag?.over&&drag.from!==drag.over)shade(drag.from,drag.over,drag.from===king?1:2);
+ for(const cell of el('board').children)cell.dataset.light=colors.get(cell.dataset.square)||0;
  el('question').textContent=review?(index===positions.length-1?'Série réussie':'Position réussie'):(moves.some(m=>!picks.has(m)&&royal.has(royalRay(m.slice(2))))?'Relie chaque pièce adverse aux cases où elle peut donner échec sur cette ligne.':(royal.size?'Depuis ton roi, trace les lignes restantes.':'Depuis ton roi, trace les lignes vers les cases d’échec.'));
  const feedback=el('feedback');feedback.textContent=message;
  const a=el('action');a.hidden=!review&&(royal.size>0||picks.size>0);
