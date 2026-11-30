@@ -158,6 +158,11 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .sq[data-light="3"]{background-color:#c4a6d9}.sq.dark[data-light="3"]{background-color:#a182ba}
 .sq[data-light]:not([data-light="0"]) .coord{color:#302839;text-shadow:0 0 2px #fff}
 #feedback{white-space:pre-line}
+.level-status{display:flex;gap:.5rem;align-items:center;margin-bottom:6px}.level-status #status{margin:0;min-width:0}.level-status select{width:auto;padding:3px 5px;font-size:.85rem}
+#path-map{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr}#path-map li{white-space:normal;display:grid;align-content:center}
+.badge-levels{grid-template-columns:repeat(10,minmax(0,1fr));gap:3px}
+.level-badge{padding:6px 0;min-width:0;text-align:center;clip-path:polygon(0 0,100% 0,100% 78%,50% 100%,0 78%)}.level-badge[data-complete=true]{border-bottom:3px solid #daa54e}.level-badge[aria-pressed=true]{background:#90693f;color:white}
+.reward-grid{table-layout:fixed}.reward-grid td{min-width:0}.reward-grid thead th,.reward-grid thead th:nth-child(2){white-space:pre-line;line-height:1.1}.reward-grid .reward-cell{width:100%;height:36px;min-height:0;padding:1px 2px;display:flex;align-items:center;justify-content:center;gap:2px}.reward-grid .shield{height:18px;width:17px;font-size:11px}.reward-grid th:first-child{width:13%}
 </style>
 
 <dialog id="account" aria-labelledby="account-title">
@@ -203,7 +208,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
  <div class="account-heading"><h2 id="rewards-title">Récompenses</h2><form method="dialog"><button>Fermer</button></form></div>
  <div id="reward-levels"></div>
 </dialog>
-<p id="status"></p>
+<div class="level-status"><select id="play-level" aria-label="Niveau"></select><p id="status"></p></div>
 <main>
  <section aria-label="Plateau">
   <div id="frame"><div id="board" aria-label="Échiquier"></div><svg id="arrow" viewBox="0 0 8 8" aria-hidden="true"></svg></div>
@@ -215,7 +220,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
   <div class="play-setup" id="options">
    <label id="exercise-label" for="exercise">Exercice</label><select id="exercise"><option value="6">Cases d’échec</option><option value="2">Balayer l’échiquier</option><option value="1">Attaques/Défenses</option><option value="4">Relier</option></select>
    <label for="duration">Temps d’exposition</label>
-   <select id="duration"><option value="0" selected>Pièces toujours visibles</option><option value="1000">1 s</option><option value="1500">1,5 s</option><option value="2000">2 s</option><option value="2500">2,5 s</option><option value="3000">3 s</option><option value="3500">3,5 s</option><option value="4000">4 s</option><option value="4500">4,5 s</option><option value="5000">5 s</option></select>
+   <select id="duration"><option value="0" selected>Pièces toujours visibles</option><option value="1000">1 s</option><option value="1500">1,5 s</option><option value="2000">2 s</option><option value="2500">2,5 s</option><option value="3000">3 s</option><option value="3500">3,5 s</option><option value="4000">4 s</option><option value="4500">4,5 s</option><option value="5000">5 s</option><option value="500">0,5 s</option></select>
   </div>
   <p id="play-step"></p>
   <p id="question" aria-live="polite"></p>
@@ -607,6 +612,28 @@ function progressPath(player, objectives, axes) {
  player.path=p;
  return passed;
 }
+// Exposure is in milliseconds. Free play accumulates the timings introduced so far.
+const levelTiming=[0,0,5000,4500,4000,3500,3000,2500,2000,1500];
+const freeTimings=n=>[...new Set([...levelTiming.slice(0,n),...(n===10?[1000,500]:[])])];
+let freeLevel=1,sessionLevel=1,rewardLevel=1;
+function completedLevel(){
+ const path=pathState(saved);
+ const history=[...(saved.archives??[]).flatMap(c=>c.visits??[]),...saved.visits];
+ return Math.min(10,Math.max(0,path.level-1,path.complete?path.level:0,...Object.values(saved.levelSlots??{}).map(p=>p.complete?p.level:p.level-1),...history.filter(v=>v.mode==='train').map(v=>v.completedLevel||((v.level||1)-1))));
+}
+function choosePathLevel(level){
+ const path=pathState(saved);
+ if(level===path.level||level>Math.min(10,completedLevel()+1))return;
+ const slots=saved.levelSlots??={};slots[path.level]=path;
+ const prior=slots[level];saved.path=prior&&!prior.complete?prior:{...pathState({}),level};
+ persist();start('train');
+}
+function levelPicker(){
+ const select=get('play-level'),max=mode==='vision'?Math.max(1,completedLevel()):Math.min(10,completedLevel()+1);
+ select.replaceChildren();
+ for(let n=1;n<=max;n++){const option=document.createElement('option');option.value=String(n);option.textContent='Niveau '+n;select.append(option);}
+ select.value=String(sessionLevel);select.hidden=mode==='test';
+}
 function flashButton(level,ms) {
  const button=document.createElement('button');
  button.type='button';
@@ -622,7 +649,8 @@ function advanceLevel(player){
  const path=pathState(player);
  if(!path.complete||path.level>=maxLevel)return false;
  const next=path.level+1;
- player.path=player.levelSlots?.[next]??{...pathState({}),level:next};
+ (player.levelSlots??={})[path.level]=path;
+ const prior=player.levelSlots[next];player.path=prior&&!prior.complete?prior:{...pathState({}),level:next};
  return true;
 }
 function levelBank(bank,stage,level){
@@ -651,15 +679,19 @@ function start(nextMode, challenge=null) {
  results = [];
  const path=pathState(saved);
  stage=mode==='test'?2:mode==='train'?(flashChallenge?.stage??path.stage):Number(get('exercise').value)||1;
- seriesExposure=mode==='train'?(flashChallenge?.ms??0):Number(get('duration').value)||0;
+ freeLevel=Math.min(freeLevel,Math.max(1,completedLevel()));
+ sessionLevel=mode==='vision'?freeLevel:path.level;levelPicker();
+ const allowed=freeTimings(sessionLevel);
+ if(mode==='vision'&&!allowed.includes(Number(get('duration').value)))get('duration').value='0';
+ seriesExposure=mode==='train'?levelTiming[sessionLevel-1]:Number(get('duration').value)||0;
  if(mode==='test'&&!exposureSteps.includes(seriesExposure)){
   seriesExposure=0;
   get('duration').value='0';
  }
- for(const option of get('duration').options)option.hidden=mode==='test'&&!exposureSteps.includes(Number(option.value));
+ for(const option of get('duration').options)option.hidden=mode==='vision'?!allowed.includes(Number(option.value)):mode==='test'&&!exposureSteps.includes(Number(option.value));
  if(stage===6){
   const ranked=kingBank.map(item=>({item,random:Math.random(),seen:saved.seen[item.fen]||0,load:item.moves.length+item.ownChecks.length}));
-  const level=mode==='train'?path.level:5;
+  const level=sessionLevel;
   const candidates=ranked.filter(r=>r.load<=Math.min(10,2+level));
   candidates.sort((a,b)=>a.seen-b.seen||a.random-b.random);
   queue=path.complete&&mode==='train'&&!challenge?[]:candidates.slice(0,6).map(r=>r.item);
@@ -671,9 +703,9 @@ function start(nextMode, challenge=null) {
  if(!bank.length)bank=defaultPool.slice();
  const standard=mode==='train'&&!challenge;
  const seriesLimit=standard&&stage===2&&path.level===1?6:limit;
- if(mode==='train'&&(!path.complete||challenge)){
-  const candidates=levelBank(bank,stage,path.level);
-  bank=candidates.length>=seriesLimit?candidates:levelBank([...bank,...defaultPool],stage,path.level);
+ if(mode==='vision'||mode==='train'&&(!path.complete||challenge)){
+  const candidates=levelBank(bank,stage,sessionLevel);
+  bank=candidates.length>=seriesLimit?candidates:levelBank([...bank,...defaultPool],stage,sessionLevel);
  }
  if(mode==='train'&&!challenge&&path.complete){
   queue=[];
@@ -1071,7 +1103,7 @@ function render() {
  exercise.className='status-exercise';
  exercise.textContent=flashChallenge?'Défi flash · '+exerciseNames[stage]:exerciseNames[stage];
  exercise.title=exerciseNames[stage];
- status.replaceChildren(mode==='train'?'Niveau '+pathState(saved).level+' · ':'',exercise,' · ',seriesExposure?durationName(seriesExposure):'Visible');
+ status.replaceChildren(exercise,' · ',seriesExposure?durationName(seriesExposure):'Visible');
  drawPathMap();
  if(current){
   const dot=document.createElement('span');
@@ -1090,7 +1122,7 @@ function render() {
  if(phase==='links')get('question').textContent='Marque les attaquants, les défenseurs et leurs soutiens en ligne';
  const pathLevel=pathState(saved);
  const finishedPath=mode==='train'&&pathLevel.complete;
- if(!current&&mode==='vision')get('question').textContent='Série terminée';
+ if(!current&&mode==='vision')get('question').textContent='Série terminée · '+(results.reduce((n,r)=>n+r.ms,0)/1000).toLocaleString('fr',{maximumFractionDigits:1})+' s';
  if(!current&&finishedPath)get('question').textContent=pathLevel.level===maxLevel?'Parcours terminé · Niveau 10 validé':'Niveau '+pathLevel.level+' terminé';
  const answer=phase==='answer'||phase==='links';
  get('none').hidden=true;
@@ -1184,14 +1216,6 @@ function render() {
   const p=pathState(saved);
   review.textContent=flashChallenge?(pathResult?.passed?'Défi réussi.':'Défi manqué.') : p.complete?
    '' : pathResult?.advanced?'Étape validée.' : 'Étape à refaire.';
-  if(pathResult?.advanced&&!p.complete&&(stage===1||stage===4||stage===5)){
-   primaryAction.after(flashButton(stage,5000));
-  }
- }
- if(phase==='done'&&flashChallenge&&pathResult&&!pathResult.passed){
-  const retry=flashButton(stage,flashChallenge.ms);
-  retry.textContent='Refaire le défi';retry.removeAttribute('aria-label');
-  primaryAction.after(retry);
  }
 }
 
@@ -1246,7 +1270,7 @@ function finishAnswer(skip=false) {
  }
  
  const emptyResponse=!expected||(!skip&&!markedTargets.length&&!markedLinks.length);
- results.push({probe:!!current.probe,ok,emptyResponse,found:found+Number(!expected&&ok),expected:Math.max(1,expected),falseCount,axes,ms:Math.max(0,performance.now()-started-seriesExposure)});
+ results.push({probe:!!current.probe,ok,emptyResponse,found:found+Number(!expected&&ok),expected:Math.max(1,expected),falseCount,axes,ms:Math.max(0,performance.now()-started)});
  recordResult();
  if(mode==='test')next();
  else{if(!ok||stage===2)picked=[];phase='review';render();}
@@ -1266,7 +1290,7 @@ function recordResult(){
 
   const flashObjectives=flashChallenge?stageObjectives(n,results.length,found,expected,falseCount):null;
   if(flashObjectives)pathResult={objectives:flashObjectives,passed:flashObjectives.every(row=>row.met)};
-  saved.visits.push({device:inputDevices.size===1?[...inputDevices][0]:inputDevices.size?'mixed':'unknown',probe:results.find(r=>r.probe)?.ok,scoreVersion:2,flashPassed:flashObjectives?pathResult.passed:undefined,mode,stage,level:mode==='train'?pathState(saved).level:undefined,exposure:seriesExposure,axes,found,expected,falseCount,emptyResponses:emptyResponses(results),correct:n,total:results.length,date:new Date().toISOString(),
+  saved.visits.push({device:inputDevices.size===1?[...inputDevices][0]:inputDevices.size?'mixed':'unknown',probe:results.find(r=>r.probe)?.ok,scoreVersion:2,flashPassed:flashObjectives?pathResult.passed:undefined,mode,stage,elapsedMs:sum('ms'),level:sessionLevel,exposure:seriesExposure,axes,found,expected,falseCount,emptyResponses:emptyResponses(results),correct:n,total:results.length,date:new Date().toISOString(),
    ms:n?(accurate[Math.floor((n-1)/2)]+accurate[Math.floor(n/2)])/2:null});
   if(mode==='train'&&!flashChallenge){
    const total=results.length;
@@ -1406,7 +1430,7 @@ function isStatsSession(visit, filter='all') {
 function sessionLabel(report){
  const date=new Date(report.date).toLocaleDateString('fr');
  if(report.mode==='assessment')return date+' · Bilan du parcours';
- const mode=report.mode==='vision'?'Jeu libre':report.level?'Parcours · Niveau '+report.level:'Parcours';
+ const mode=report.mode==='vision'?('Jeu libre'+(report.level?' · Niveau '+report.level:'')):report.level?'Parcours · Niveau '+report.level:'Parcours';
  return [date,mode,exerciseNames[report.stage],report.exposure==null?'':durationName(report.exposure)].filter(Boolean).join(' · ');
 }
 for(const button of get('stats-modes').querySelectorAll('button')){
@@ -1441,6 +1465,7 @@ get('action').addEventListener('click',()=>{
 get('clear').addEventListener('click',()=>{picked=[];render();});
 get('skip').addEventListener('click',()=>finishAnswer(true));
 get('exercise').addEventListener('change',()=>start('vision'));
+get('play-level').addEventListener('change',()=>{const n=Number(get('play-level').value);if(mode==='train')choosePathLevel(n);else{freeLevel=n;start('vision');}});
 get('duration').addEventListener('change',()=>start(mode));
 get('vision').addEventListener('click',()=>{if(mode!=='vision')start('vision');});
 get('train').addEventListener('click',()=>{if(mode!=='train')start('train');});
@@ -1476,7 +1501,7 @@ get('pgn').addEventListener('change',async event=>{
  finally { event.target.value=''; get('pgn').disabled=false; }
 });
 function medalRank(v){
- if(v.mode!=='vision'||v.total!==limit)return 0;
+ if(v.mode!=='vision'||v.total!==(v.stage===6?6:limit))return 0;
  if(v.correct===v.total&&!v.falseCount)return 3;
  if(v.correct/v.total>=.85)return 2;
  return v.correct/v.total>=.65?1:0;
@@ -1495,54 +1520,41 @@ function rewardButton(title,caption,enabled,run,rank){
  if(enabled)button.addEventListener('click',()=>launchReward(run));
  return button;
 }
-get('open-rewards').addEventListener('click',()=>{
- const path=pathState(saved),root=get('reward-levels');
- const visits=[...(saved.archives??[]).flatMap(c=>c.visits??[]),...saved.visits];
- const unlocked=Math.min(maxLevel,Math.max(path.level,...Object.keys(saved.levelSlots??{}).map(Number),...visits.filter(v=>v.mode==='train').map(v=>Number(v.completedLevel)?Number(v.completedLevel)+1:Number(v.level)||1)));
- root.replaceChildren();
- const section=label=>{const h=document.createElement('h3');h.textContent=label;root.append(h);};
- section('Parcours');
- const levels=document.createElement('div');levels.className='badge-levels';
- for(let level=1;level<=maxLevel;level++){
-  const done=(path.complete&&path.level===level)||visits.some(v=>v.completedLevel===level||v.level>level)||level<path.level;
-  const flashes=new Set(visits.filter(v=>v.level===level&&v.flashPassed).map(v=>v.stage)).size;
-  const active=path.level===level&&!path.complete;
-  const caption=(active?'Reprendre':done?'Rejouer':level<=unlocked?'Commencer':'Verrouillé')+(flashes?' · '+flashes+' galon'+(flashes>1?'s':''):'');
-  const badge=rewardButton('Niveau '+level,caption,level<=unlocked,()=>{
-   if(!active){
-    const slots=saved.levelSlots??={};slots[path.level]=path;
-    const previous=slots[level];saved.path=previous&&!previous.complete?previous:{...pathState({}),level};persist();
-   }
-   start('train');if(phase==='ready')get('action').click();
-  },done?Math.min(3,1+flashes):0);
-  if(flashes){const stripes=document.createElement('span');stripes.className='galons';for(let i=0;i<flashes;i++)stripes.append(document.createElement('i'));stripes.setAttribute('aria-hidden','true');badge.querySelector('.shield').append(stripes);}
-  levels.append(badge);
+function drawRewards(){
+ const root=get('reward-levels');root.replaceChildren();
+ const unlocked=Math.max(1,completedLevel());
+ const badges=document.createElement('div');badges.className='badge-levels';
+ for(let n=1;n<=maxLevel;n++){
+  const button=document.createElement('button');button.className='level-badge';button.type='button';button.textContent=String(n);
+  button.setAttribute('aria-label','Récompenses du niveau '+n);button.setAttribute('aria-pressed',String(n===rewardLevel));
+  button.title='Niveau '+n;button.dataset.complete=String(n<=completedLevel());button.onclick=()=>{rewardLevel=n;drawRewards();};badges.append(button);
  }
- root.append(levels);section('Jeu libre');
- const help=document.createElement('p');help.className='muted';help.textContent='Série complète · bronze 65 %, argent 85 %, or 100 % de positions exactes. Choisis une case pour jouer.';root.append(help);
+ root.append(badges);
+ const h=document.createElement('h3');h.textContent='Jeu libre · Niveau '+rewardLevel+(rewardLevel>unlocked?' · À débloquer':'');root.append(h);
  const table=document.createElement('table');table.className='reward-grid';
- const head=table.createTHead().insertRow();head.append(document.createElement('th'));
- for(const st of pathOrder){const th=document.createElement('th');th.textContent=exerciseNames[st];head.append(th);}
- const body=table.createTBody();
- for(const option of get('duration').options){
-  const ms=Number(option.value),row=body.insertRow(),timing=document.createElement('th');timing.textContent=ms?durationName(ms):'Visible';row.append(timing);
+ const header=table.createTHead().insertRow();header.append(document.createElement('th'));
+ for(const label of ['Cases\nd’échec','Balayer\nl’échiquier','Attaques /\nDéfenses','Relier']){
+  const th=document.createElement('th');th.textContent=label;header.append(th);
+ }
+ const body=table.createTBody(),visits=[...(saved.archives??[]).flatMap(c=>c.visits??[]),...saved.visits];
+ for(const ms of freeTimings(rewardLevel)){
+  const row=body.insertRow(),timing=document.createElement('th');timing.textContent=ms?durationName(ms):'Visible';row.append(timing);
   for(const st of pathOrder){
-   const candidates=visits.filter(v=>v.stage===st&&v.exposure===ms&&v.mode==='vision');
+   const candidates=visits.filter(v=>v.mode==='vision'&&(v.level??1)===rewardLevel&&v.exposure===ms&&v.stage===st);
    const rank=Math.max(0,...candidates.map(medalRank));
-   const records=[];
-   for(const [device,label] of [['touch','Tactile'],['mouse','Souris'],['pen','Stylet']]){
-    const times=candidates.filter(v=>v.device===device&&medalRank(v)===3&&Number.isFinite(v.ms)).map(v=>v.ms);
-    if(times.length)records.push(label+' '+(Math.min(...times)/1000).toLocaleString('fr',{maximumFractionDigits:1})+' s');
-   }
-   const caption=records.join(' · ')||'Jouer';
-   const button=rewardButton(['À gagner','Bronze','Argent','Or'][rank],caption,true,()=>{
-    get('exercise').value=String(st);get('duration').value=String(ms);start('vision');get('action').click();
-   },rank);button.setAttribute('aria-label',exerciseNames[st]+' · '+timing.textContent+' · '+button.textContent);row.insertCell().append(button);
+   const wins=candidates.filter(v=>medalRank(v)===3&&Number.isFinite(v.elapsedMs));
+   const record=wins.length?(Math.min(...wins.map(v=>v.elapsedMs))/1000).toLocaleString('fr',{maximumFractionDigits:1})+' s':'';
+   const b=document.createElement('button');b.type='button';b.className='reward-cell rank-'+rank;
+   if(rank){const shield=document.createElement('span');shield.className='shield';shield.textContent=['','Ⅰ','Ⅱ','★'][rank];b.append(shield);}
+   if(record){const detail=document.createElement('small');detail.textContent=record;b.append(detail);}
+   b.setAttribute('aria-label',exerciseNames[st]+', niveau '+rewardLevel+', '+timing.textContent+', '+(['sans médaille','bronze','argent','or'][rank]));
+   b.disabled=rewardLevel>unlocked;b.onclick=()=>launchReward(()=>{freeLevel=rewardLevel;get('exercise').value=String(st);get('duration').value=String(ms);start('vision');});
+   row.insertCell().append(b);
   }
  }
- const scroll=document.createElement('div');scroll.className='reward-scroll';scroll.append(table);root.append(scroll);
- get('rewards').showModal();
-});
+ root.append(table);
+}
+get('open-rewards').addEventListener('click',()=>{rewardLevel=Math.min(sessionLevel,Math.max(1,completedLevel()));drawRewards();get('rewards').showModal();});
 get('open-account').addEventListener('click',()=>get('account').showModal());
 get('cycle').addEventListener('change',()=>{selectedReport=null;drawStats();});
 get('restart-stage').addEventListener('click',()=>{start('train');get('action').focus();});
@@ -1584,7 +1596,14 @@ let kingTimer;
 function stopKingExposure(exit=true){clearTimeout(kingTimer);get('board').classList.remove('king-mask');if(exit)get('board').classList.remove('king-board');}
 const kingExercise=(()=>{const el=get;
 let review=false,drag=null;
-const picks=new Set(),royal=new Set();
+let picks=new Set(),royal=new Set();
+let pairs;
+const together=()=>sessionLevel>=5;
+function selectKing(side){
+ opponentKing=side;king=Object.keys(board).find(s=>board[s]===((current.fen.split(' ')[1]==='b')!==side?'K':'k'));
+ ({picks,royal}=pairs[Number(side)]);
+}
+function eachKing(fn){const previous=opponentKing;for(const side of [false,true]){selectKing(side);fn(side);}selectKing(previous);}
 let message='',phase='king',royalResult='';
 let board,king,order,opponentKing=false;
 function checkingMoves(){return opponentKing?current.ownChecks:current.moves;}
@@ -1593,7 +1612,7 @@ function setup(){
  const [layout,side]=current.fen.split(' '),white=side==='b';
  board=piecesFromFen(layout);king=Object.keys(board).find(s=>board[s]===((white!==opponentKing)?'K':'k'));
  order=[...(white?'87654321':'12345678')].flatMap(r=>[...(white?'abcdefgh':'hgfedcba')].map(f=>f+r));
- el('status').textContent=(mode==='train'?'Niveau '+pathState(saved).level+' · ':'')+'Cases d’échec · '+(results.length+1)+'/'+queue.length+' · Tu as les '+(white?'Blancs':'Noirs')+' · '+(opponentKing?'À toi de jouer':'À l’adversaire de jouer');
+ el('status').textContent='Cases d’échec · '+(results.length+1)+'/'+queue.length+' · Tu as les '+(white?'Blancs':'Noirs')+' · '+(together()?'Deux rois':opponentKing?'À toi de jouer':'À l’adversaire de jouer');
  el('board').replaceChildren();
  for(const [i,sq] of order.entries()){
   const b=document.createElement('button'),p=board[sq];b.dataset.square=sq;b.type='button';b.className='sq'+((i+Math.floor(i/8))%2?' dark':'');b.setAttribute('aria-label',sq);
@@ -1631,11 +1650,20 @@ function compare(label,guesses,expected){
  const format=x=>x.length===4?x.slice(0,2)+' → '+x.slice(2):king+' → '+x;
  return [label+' · '+(expected.size-missing.length)+'/'+expected.size,...(missing.length?['Manqués · '+missing.map(format).join(', ')]:[]),...(extra.length?['Signalés à tort · '+extra.map(format).join(', ')]:[])].join('\n');
 }
+function validStroke(from,to){
+ if(!from||!to||from===to)return false;
+ if(phase==='king')return from===king&&!!royalRay(to);
+ const piece=board[from];if(!piece||(piece===piece.toUpperCase())===(board[king]==='K'))return false;
+ const dx=Math.abs(from.charCodeAt(0)-to.charCodeAt(0)),dy=Math.abs(+from[1]-+to[1]);
+ if(piece.toLowerCase()==='n')return dx*dy===2;
+ if(piece.toLowerCase()==='p')return dx===0||dx===1&&dy===1;
+ return dx===0||dy===0||dx===dy;
+}
 function submitStroke(from,to){
- if(review||!from||!to||from===to)return;
+ if(review||!validStroke(from,to))return;
  if(phase==='king'){
   if(from!==king)return;
-  toggle(royal,royalRay(to)||to);
+  toggle(royal,royalRay(to));
  }else{
   const p=board[from];
   if(!p||(p===p.toUpperCase())===(board[king]==='K'))return;
@@ -1650,14 +1678,18 @@ function paint(){
   if(opponentKing)flag=3-flag;
   for(const sq of pathSquares(from,to).slice(1))colors.set(sq,(colors.get(sq)||0)|flag);
  }
- for(const end of (phase==='king'?royal:expectedRays()))shade(king,end,1);
- for(const move of (review?moves:picks))shade(move.slice(0,2),move.slice(2),2);
- if(drag?.over&&drag.from!==drag.over){
+ function shadeSide(){
+  for(const end of (phase==='king'?royal:expectedRays()))shade(king,end,1);
+  for(const move of (review?checkingMoves():picks))shade(move.slice(0,2),move.slice(2),2);
+ }
+ if(together())eachKing(shadeSide);else shadeSide();
+ if(drag&&validStroke(drag.from,drag.over)){
   const royalPreview=phase==='king'&&drag.from===king;
   shade(drag.from,royalPreview?(royalRay(drag.over)||drag.over):drag.over,royalPreview?1:2);
  }
  for(const cell of el('board').children)cell.dataset.light=colors.get(cell.dataset.square)||0;
  el('question').textContent=review?(opponentKing?'Bilan · Roi adverse':'Bilan · Ton roi'):phase==='king'?(opponentKing?'Depuis le roi adverse, trace toutes les lignes menant à tes échecs.':'Depuis ton roi, trace toutes les lignes menant aux échecs adverses.'):(opponentKing?'Relie tes pièces à toutes leurs cases d’échec.':'Relie les pièces adverses à toutes leurs cases d’échec.');
+ if(together())el('question').textContent=review?'Bilan · Deux rois':phase==='king'?'Depuis les deux rois, trace les lignes menant à un échec.':'Relie les pièces des deux camps à leurs cases d’échec.';
  const feedback=el('feedback');
  if(feedback.dataset.message!==message||feedback.textContent!==message.split('\n').join('')){
   feedback.dataset.message=message;feedback.replaceChildren();
@@ -1670,7 +1702,8 @@ function paint(){
   }
  }
  const a=el('action'),choices=phase==='king'?royal:picks;
- a.textContent=review?(!opponentKing?'Lire le roi adverse':results.length+1===queue.length?'Voir le bilan':'Position suivante'):choices.size?'Valider':'Aucun échec';
+ a.textContent=review?(!opponentKing?'Lire le roi adverse':results.length+1===queue.length?'Voir le bilan':'Position suivante'):(together()?pairs.some(p=>(phase==='king'?p.royal:p.picks).size):choices.size)?'Valider':'Aucun échec';
+ if(together()&&review)a.textContent=results.length+1===queue.length?'Voir le bilan':'Position suivante';
 }
 const grid=el('board');
 function hit(e){
@@ -1680,7 +1713,8 @@ function hit(e){
  const cell=(offset,size)=>Math.max(0,Math.min(7,Math.floor(8*offset/size)));
  return order[8*cell(e.clientY-rect.top,rect.height)+cell(e.clientX-rect.left,rect.width)];
 }
-grid.onpointerdown=e=>{if(stage!==6||!current||review||drag||e.button!==0)return;inputDevices.add(e.pointerType||'unknown');const from=hit(e);if(!from)return;
+grid.onpointerdown=e=>{if(stage!==6||!current||review||drag||e.button!==0)return;inputDevices.add(e.pointerType||'unknown');const from=hit(e);if(!from||!board[from])return;
+ if(together()){const whitePlayer=current.fen.split(' ')[1]==='b',whitePiece=board[from]===board[from].toUpperCase();selectKing(phase==='king'?whitePlayer!==whitePiece:whitePlayer===whitePiece);}
  e.preventDefault();drag={id:e.pointerId,from,over:from};grid.setPointerCapture(e.pointerId);};
 grid.onpointermove=e=>{if(drag?.id===e.pointerId){const over=hit(e);if(over!==drag.over){drag.over=over;paint();}}};
 grid.onpointerup=e=>{if(drag?.id!==e.pointerId)return;const from=drag.from,to=hit(e);drag=null;submitStroke(from,to);paint();};
@@ -1703,7 +1737,7 @@ function finishPosition(){
  }
  if(!checks.size||!royal.size||(tried&&!picks.size)){totals.emptyChecks.total++;if(!checks.size&&!faults)totals.emptyChecks.correct++;}
  if(!checks.size){totals.expected++;if(!faults)totals.found++;}
- totals.ms+=Math.max(0,performance.now()-phaseStart);
+ if(!together())totals.ms+=Math.max(0,performance.now()-phaseStart);
  stopKingExposure(false);
  review=true;phase='pieces';
  const verdict=faults?'Lecture manquée · '+faults+' faute'+(faults>1?'s':''):checks.size?'Lecture exacte':'Exact · Aucun échec';
@@ -1711,11 +1745,21 @@ function finishPosition(){
 }
 function act(){
  if(review){
-  if(opponentKing){
+  if(opponentKing||together()){
    totals.ok=totals.found===totals.expected&&!totals.falseCount;
    results.push(totals);recordResult();stopKingExposure();next();return;
   }
-  opponentKing=true;resetRead();return;
+  selectKing(true);resetRead();return;
+ }
+ if(together()){
+  const rayResults=[];
+  eachKing(side=>rayResults.push((side?'Roi adverse':'Ton roi')+' · '+compare('Lignes',royal,expectedRays())));
+  if(phase==='king'&&pairs.some(p=>p.royal.size)&&(current.moves.length||current.ownChecks.length)){
+   message=rayResults.join('\n');phase='pieces';paint();return;
+  }
+  const triedPhase=phase,lines=[];
+  eachKing(side=>{phase=triedPhase;royalResult=rayResults[Number(side)];finishPosition();lines.push((side?'Roi adverse':'Ton roi')+' · '+message);});
+  totals.ms+=Math.max(0,performance.now()-phaseStart);message=lines.join('\n');paint();return;
  }
  const moves=checkingMoves();
  if(phase==='king'){
@@ -1735,7 +1779,7 @@ function resetRead(){
 }
 function open(){
  totals={expected:0,found:0,falseCount:0,axes:[],ms:0,emptyResponse:false,emptyChecks:{correct:0,total:0}};
- opponentKing=false;grid.classList.add('king-board');
+ pairs=[0,1].map(()=>({royal:new Set(),picks:new Set()}));({picks,royal}=pairs[0]);opponentKing=false;grid.classList.add('king-board');
  get('arrow').replaceChildren();get('test-review').replaceChildren();
  get('action').parentElement.querySelector('.flash-challenge')?.remove();
  for(const id of ['clear','skip','none','source','play-step','selection-count'])get(id).hidden=true;
