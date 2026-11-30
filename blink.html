@@ -789,7 +789,7 @@ function start(nextMode, challenge=null) {
 
 const emptyExercisePools=new Map();
 function emptyExercisePool(level){
- if(emptyExercisePools.has(level))return emptyExercisePools.get(level);
+ const key=level+'-'+bothCamps(level);if(emptyExercisePools.has(key))return emptyExercisePools.get(key);
  const pool=positions.flatMap(item=>{
   const board=piecesFromFen(item.fen),entries=Object.entries(board);
   return [item.white,!item.white].flatMap(white=>{
@@ -802,6 +802,7 @@ function emptyExercisePool(level){
     return focus?[{...view,focus}]:[];
    }
    if(level===4){
+    if(bothCamps(level)){const types=[...new Set(entries.map(([,p])=>p.toLowerCase()))];const type=types.find(t=>!entries.some(([from,p])=>p.toLowerCase()===t&&entries.some(([to,q])=>!sameCamp(p,q)&&controls(board,from,to))));return type?[{...view,attacker:' pnbrqk'.indexOf(type),noLink:true}]:[];}
     const attacker=entries.find(([,piece])=>!own(piece)&&!entries.some(([from,other])=>
      other===piece&&entries.some(([to,target])=>own(target)&&controls(board,from,to))))?.[1];
     return attacker?[{...view,attacker:' pnbrqk'.indexOf(attacker.toLowerCase()),noLink:true}]:[];
@@ -810,7 +811,7 @@ function emptyExercisePool(level){
    return (level===5&&!task.king)||task.targets.length?[]:[view];
   });
  });
- emptyExercisePools.set(level,pool);
+ emptyExercisePools.set(key,pool);
  return pool;
 }
 function isEmptyExercise(item,level){
@@ -918,6 +919,8 @@ function crossingTask(item,board){
  }
  return {from,king,targets,links:[],allLinks:guides};
 }
+function bothCamps(exercise){return mode!=='test'&&((exercise===4&&sessionLevel>=4)||(exercise===2&&sessionLevel>=5));}
+function sameCamp(a,b){return Boolean(a&&b)&&(a===a.toUpperCase())===(b===b.toUpperCase());}
 function relationTask(item,level) {
  const board=piecesFromFen(item.fen);
  const own=piece=>(piece===piece.toUpperCase())===item.white;
@@ -927,9 +930,9 @@ function relationTask(item,level) {
   return crossingCache.get(item);
  }
  const focus=item.focus??item.link[1];
- const targets=pieces.filter(([square,piece])=>own(piece)&&(piece.toLowerCase()!=='k'||level===2||level===4||(level===1&&square===focus)));
+ const targets=pieces.filter(([square,piece])=>(bothCamps(level)||own(piece))&&(piece.toLowerCase()!=='k'||level===2||level===4||(level===1&&square===focus)));
  const links=targets.flatMap(([to])=>pieces.filter(([from])=>controls(board,from,to))
-  .map(([from,piece])=>({from,to,defence:own(piece)})).filter(link=>board[to].toLowerCase()!=='k'||!link.defence));
+  .map(([from,piece])=>({from,to,defence:sameCamp(piece,board[to])})).filter(link=>board[to].toLowerCase()!=='k'||!link.defence));
  const attacked=targets.map(([sq])=>sq).filter(sq=>links.some(link=>link.to===sq&&!link.defence));
  
  if(level===4){
@@ -974,7 +977,7 @@ function drawBoard() {
   if(reviewing&&!reviewAnswer.missed.length&&reviewAnswer.correct.includes(square))button.classList.add('correct-square');
   button.setAttribute('aria-pressed', String((!reviewing||reviewAnswer.ok)&&picked.includes(square)));
   if(identifyingLinks&&picked.includes(square)&&linkBoard[square]){
-   button.classList.add(isFriendlyPiece(linkBoard[square])?'picked-protector':'picked-attacker');
+   button.classList.add(sameCamp(linkBoard[square],linkBoard[focus])?'picked-protector':'picked-attacker');
   }else if((phase==='answer'||(reviewing&&reviewAnswer.ok))&&stage===4&&(picked.includes(square)||markedLinks.some(k=>k.slice(0,2)===square||(k.slice(2)===square&&(reviewing||k.startsWith(picked[0])))))){
    button.classList.add((picked[0]===square||markedLinks.some(k=>k.startsWith(square)))?'picked-attacker':'picked-target');
   }
@@ -1005,7 +1008,11 @@ function drawBoard() {
    if(square===focus)return;
    if(stage===4){
     const board=piecesFromFen(current.fen);
-    if(board[square]&&!isFriendlyPiece(board[square]))picked=picked[0]===square?[]:[square];
+    if(bothCamps(4)){
+     if(!picked.length){if(board[square])picked=[square];}
+     else if(square===picked[0])picked=[];
+     else{const key=picked[0]+square;markedLinks=markedLinks.includes(key)?markedLinks.filter(k=>k!==key):[...markedLinks,key];picked=[];}
+    }else if(board[square]&&!isFriendlyPiece(board[square]))picked=picked[0]===square?[]:[square];
     else if(picked[0]){
      const key=picked[0]+square;
      markedLinks=markedLinks.includes(key)?markedLinks.filter(k=>k!==key):[...markedLinks,key];
@@ -1118,6 +1125,9 @@ function render() {
   stage===1?(piecesFromFen(current.fen)[task.focus]?.toLowerCase()==='k'?(readsOpponent()?'Qui met le roi adverse en échec ?':'Qui met ton roi en échec ?'):'Qui attaque, protège ou soutient en ligne la pièce en '+task.focus+' ?'):
   stage===5?'Quelles cases vides relient '+({r:'la tour',b:'le fou',q:'la dame'}[piecesFromFen(current.fen)[task.from]?.toLowerCase()]||'la pièce')+' '+task.from+' au roi '+task.king+' sur les lignes de cette pièce ?':
   (readsOpponent()?'Marque les pièces et pions adverses que tu attaques.':'Marque tes pièces et pions attaqués.');
+  if(current&&bothCamps(stage)){
+   get('question').textContent=stage===2?'Marque les pièces et pions attaqués des deux camps.':'Dans les deux camps, relie chaque '+names[current.attacker]+' à ses cibles.';
+  }
   get('question').hidden=phase==='links-ready';
  if(phase==='links')get('question').textContent='Marque les attaquants, les défenseurs et leurs soutiens en ligne';
  const pathLevel=pathState(saved);
@@ -1128,7 +1138,7 @@ function render() {
  get('none').hidden=true;
  get('action').textContent={ready:'Afficher',flash:'Observe',answer:picked.length?'Valider':'Aucune réponse','links-ready':'Vérifier attaquants/défenseurs',links:picked.length?'Valider les liens':'Aucune réponse',review:'Suivant',done:mode==='train'?'Continuer le parcours':'Nouvelle série'}[phase];
  get('play-step').textContent=answer?
-  (stage===4?'Touche chaque attaquant puis ses cibles. Compte aussi le roi en échec.':stage===1?'Marque toutes les pièces demandées.':stage===5?'Marque les cases vides. Chaque ligne s’arrête au premier obstacle.':''):'';
+  (stage===4?(bothCamps(stage)?'Touche l’attaquant puis sa cible pour chaque lien.':'Touche chaque attaquant puis ses cibles. Compte aussi le roi en échec.'):stage===1?'Marque toutes les pièces demandées.':stage===5?'Marque les cases vides. Chaque ligne s’arrête au premier obstacle.':''):'';
  if(stage!==2||phase==='links')colorRelationWords(get('question'));
  colorRelationWords(get('play-step'));
  get('action').hidden=phase==='done'&&((mode==='test'&&!results.length)||(finishedPath&&!flashChallenge&&pathLevel.level===maxLevel));
@@ -1229,7 +1239,7 @@ function finishAnswer(skip=false) {
  if(phase==='links'&&!skip){
   const target=linkTargets[focusIndex];
   const board=piecesFromFen(current.fen);
-  markedLinks.push(...picked.map(from=>from+target+(isFriendlyPiece(board[from])?'d':'a')));
+  markedLinks.push(...picked.map(from=>from+target+(sameCamp(board[from],board[target])?'d':'a')));
   if(++focusIndex<linkTargets.length){picked=[];render();return;}
  }
  if(phase==='answer'&&!skip&&stage===5)markedTargets=[...picked];
@@ -1261,6 +1271,7 @@ function finishAnswer(skip=false) {
   const values=exerciseAxes(current,[link.from,link.to]);
   {
    const dx=Math.abs(link.from.charCodeAt(0)-link.to.charCodeAt(0)),dy=Math.abs(+link.from[1]-+link.to[1]);
+   if(bothCamps(stage))values.color=piecesFromFen(current.fen)[link.from]===piecesFromFen(current.fen)[link.from].toUpperCase()?'Blancs':'Noirs';
    values.type=link.defence?'Protections':'Attaques';
    values.direction=dx===dy?'Diagonales':!dx||!dy?'Lignes droites':'Sauts de cavalier';
    values.priority=[values.piece,values.direction,values.distance].join('~');
@@ -1598,7 +1609,7 @@ const kingExercise=(()=>{const el=get;
 let review=false,drag=null;
 let picks=new Set(),royal=new Set();
 let pairs;
-const together=()=>sessionLevel>=5;
+const together=()=>sessionLevel>=3;
 function selectKing(side){
  opponentKing=side;king=Object.keys(board).find(s=>board[s]===((current.fen.split(' ')[1]==='b')!==side?'K':'k'));
  ({picks,royal}=pairs[Number(side)]);
