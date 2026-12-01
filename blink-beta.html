@@ -99,6 +99,7 @@ main{width:100%;box-sizing:border-box}
 .sq.picked-target[aria-pressed=true]{box-shadow:inset 0 0 0 4px #376b9b;background:var(--target-blue)}
 .sq.picked-attacker[aria-pressed=true]{box-shadow:inset 0 0 0 4px #a73538;background:#e5a098}
 .sq.picked-protector[aria-pressed=true]{box-shadow:inset 0 0 0 4px #427a41;background:#aacc97}
+.sq.dual-role[aria-pressed=true]{box-shadow:inset 0 0 0 4px #a73538;background:var(--target-blue)}
 .focus-square .coord{z-index:3;padding:0 2px;border-radius:2px;background:#65301b;color:#fff1d9}
 .focus-square::after{content:'';position:absolute;inset:0;z-index:2;box-sizing:border-box;border:clamp(5px,1vw,8px) solid #65301b;border-radius:3px;pointer-events:none}
 .missed-square::after{content:'';position:absolute;inset:0;z-index:2;border:3px solid #b72f37;pointer-events:none}
@@ -796,17 +797,12 @@ function emptyExercisePool(level){
    const own=piece=>(piece===piece.toUpperCase())===white;
    const king=entries.find(([,piece])=>own(piece)&&piece.toLowerCase()==='k')?.[0];
    if(!king||entries.some(([from,piece])=>!own(piece)&&controls(board,from,king)))return [];
-   const view={...item,white};
+   const view={...item,turn:item.turn??(item.white?'b':'w'),white};
    if(level===1){
     const focus=entries.find(([square,piece])=>own(piece)&&piece.toLowerCase()!=='k'&&!entries.some(([from])=>controls(board,from,square)))?.[0];
     return focus?[{...view,focus}]:[];
    }
-   if(level===4){
-    if(bothCamps(level)){const types=[...new Set(entries.map(([,p])=>p.toLowerCase()))];const type=types.find(t=>!entries.some(([from,p])=>p.toLowerCase()===t&&entries.some(([to,q])=>!sameCamp(p,q)&&controls(board,from,to))));return type?[{...view,attacker:' pnbrqk'.indexOf(type),noLink:true}]:[];}
-    const attacker=entries.find(([,piece])=>!own(piece)&&!entries.some(([from,other])=>
-     other===piece&&entries.some(([to,target])=>own(target)&&controls(board,from,to))))?.[1];
-    return attacker?[{...view,attacker:' pnbrqk'.indexOf(attacker.toLowerCase()),noLink:true}]:[];
-   }
+   if(level===4)return relationTask(view,level).links.length?[]:[view];
    const task=relationTask(view,level);
    return (level===5&&!task.king)||task.targets.length?[]:[view];
   });
@@ -936,7 +932,7 @@ function relationTask(item,level) {
  const attacked=targets.map(([sq])=>sq).filter(sq=>links.some(link=>link.to===sq&&!link.defence));
  
  if(level===4){
-  const candidates=links.filter(l=>!l.defence&&board[l.from].toLowerCase()===' pnbrqk'[item.attacker]);
+  const candidates=links.filter(l=>!l.defence);
   return {focus:null,targets:[],links:candidates,allLinks:links};
  }
  const demanded=level===1?links.filter(l=>l.to===focus):level===2?links.filter(l=>attacked.includes(l.to)&&board[l.to].toLowerCase()!=='k'):[];
@@ -951,6 +947,10 @@ const linkKey=link=>link.from+link.to;
 
 function readsOpponent(){return mode!=='test'&&current?.readOpponent===true;}
 function playerIsWhite(){return readsOpponent()?!current.white:current.white;}
+function appendTurn(status,white){
+ const dot=document.createElement('span');dot.className='camp-dot camp-dot-'+(white?'white':'black');dot.setAttribute('aria-hidden','true');
+ status.append(' · ',dot,white?'Trait aux blancs':'Trait aux noirs');
+}
 function squareOrder() {
  const flip = current && !playerIsWhite();
  const files = flip ? 'hgfedcba' : 'abcdefgh';
@@ -978,8 +978,10 @@ function drawBoard() {
   button.setAttribute('aria-pressed', String((!reviewing||reviewAnswer.ok)&&picked.includes(square)));
   if(identifyingLinks&&picked.includes(square)&&linkBoard[square]){
    button.classList.add(sameCamp(linkBoard[square],linkBoard[focus])?'picked-protector':'picked-attacker');
-  }else if((phase==='answer'||(reviewing&&reviewAnswer.ok))&&stage===4&&(picked.includes(square)||markedLinks.some(k=>k.slice(0,2)===square||(k.slice(2)===square&&(reviewing||k.startsWith(picked[0])))))){
-   button.classList.add((picked[0]===square||markedLinks.some(k=>k.startsWith(square)))?'picked-attacker':'picked-target');
+  }else if((phase==='answer'||(reviewing&&reviewAnswer.ok))&&stage===4){
+   const source=picked.includes(square)||markedLinks.some(k=>k.slice(0,2)===square);
+   const target=markedLinks.some(k=>k.slice(2)===square);
+   if(source||target){button.setAttribute('aria-pressed','true');button.classList.add(target?'picked-target':'picked-attacker');if(source&&target)button.classList.add('dual-role');}
   }
   const piece = data[square];
   button.setAttribute('aria-label', square + (piece ? ' ' + names[' pnbrqk'.indexOf(piece.toLowerCase())] +
@@ -1113,20 +1115,16 @@ function render() {
  status.replaceChildren(exercise,' · ',seriesExposure?durationName(seriesExposure):'Visible');
  drawPathMap();
  if(current){
-  const dot=document.createElement('span');
-  dot.className=playerIsWhite()?'camp-dot camp-dot-white':'camp-dot camp-dot-black';
-  dot.setAttribute('aria-hidden','true');
   if(mode!=='vision')status.append(' · '+(results.length+(phase==='review'?0:1))+'/'+queue.length);
-  status.append(' · ',dot,playerIsWhite()?'Tu as les Blancs':'Tu as les Noirs');
+  appendTurn(status,(current.turn??(current.white?'b':'w'))==='w');
  }
  get('question').textContent=!current ? (results.length?'Série terminée':'Les deux tests de cette durée sont terminés.') :
-  stage===4?(current.attacker===6?(readsOpponent()?'Quelles sont les cibles de ton roi ?':'Quelles sont les cibles du roi adverse ?'):
-   (readsOpponent()?'Quelles pièces adverses sont attaquées par ':'Quelles pièces de ton camp sont attaquées par ')+([4,5].includes(current.attacker)?'une ':'un ')+names[current.attacker]+(readsOpponent()?' de ton camp ?':' adverse ?')):
+  stage===4?(readsOpponent()?'Relie tes attaquants à leurs cibles.':'Relie les attaquants adverses à leurs cibles.'):
   stage===1?(piecesFromFen(current.fen)[task.focus]?.toLowerCase()==='k'?(readsOpponent()?'Qui met le roi adverse en échec ?':'Qui met ton roi en échec ?'):'Qui attaque, protège ou soutient en ligne la pièce en '+task.focus+' ?'):
   stage===5?'Quelles cases vides relient '+({r:'la tour',b:'le fou',q:'la dame'}[piecesFromFen(current.fen)[task.from]?.toLowerCase()]||'la pièce')+' '+task.from+' au roi '+task.king+' sur les lignes de cette pièce ?':
   (readsOpponent()?'Marque les pièces et pions adverses que tu attaques.':'Marque tes pièces et pions attaqués.');
   if(current&&bothCamps(stage)){
-   get('question').textContent=stage===2?'Marque les pièces et pions attaqués des deux camps.':'Dans les deux camps, relie chaque '+names[current.attacker]+' à ses cibles.';
+   get('question').textContent=stage===2?'Marque les pièces et pions attaqués des deux camps.':'Relie tous les attaquants des deux camps à leurs cibles.';
   }
   get('question').hidden=phase==='links-ready';
  if(phase==='links')get('question').textContent='Marque les attaquants, les défenseurs et leurs soutiens en ligne';
@@ -1623,7 +1621,8 @@ function setup(){
  const [layout,side]=current.fen.split(' '),white=side==='b';
  board=piecesFromFen(layout);king=Object.keys(board).find(s=>board[s]===((white!==opponentKing)?'K':'k'));
  order=[...(white?'87654321':'12345678')].flatMap(r=>[...(white?'abcdefgh':'hgfedcba')].map(f=>f+r));
- el('status').textContent='Cases d’échec · '+(results.length+1)+'/'+queue.length+' · Tu as les '+(white?'Blancs':'Noirs')+' · '+(together()?'Deux rois':opponentKing?'À toi de jouer':'À l’adversaire de jouer');
+ el('status').textContent='Cases d’échec · '+(results.length+1)+'/'+queue.length;
+ appendTurn(el('status'),side==='w');
  el('board').replaceChildren();
  for(const [i,sq] of order.entries()){
   const b=document.createElement('button'),p=board[sq];b.dataset.square=sq;b.type='button';b.className='sq'+((i+Math.floor(i/8))%2?' dark':'');b.setAttribute('aria-label',sq);
@@ -1667,7 +1666,11 @@ function validStroke(from,to){
  const piece=board[from];if(!piece||(piece===piece.toUpperCase())===(board[king]==='K'))return false;
  const dx=Math.abs(from.charCodeAt(0)-to.charCodeAt(0)),dy=Math.abs(+from[1]-+to[1]);
  if(piece.toLowerCase()==='n')return dx*dy===2;
- if(piece.toLowerCase()==='p')return dx===0||dx===1&&dy===1;
+ if(piece.toLowerCase()==='p'){
+  const white=piece==='P',step=white?1:-1,advance=(+to[1]-+from[1])*step;
+  if(dx===1)return advance===1&&(board[to]? !sameCamp(piece,board[to]):checkingMoves().includes(from+to));
+  return !dx&&!board[to]&&(advance===1||(advance===2&&+from[1]===(white?2:7)&&!board[from[0]+(+from[1]+step)]));
+ }
  return dx===0||dy===0||dx===dy;
 }
 function submitStroke(from,to){
@@ -1686,8 +1689,9 @@ function paint(){
  const moves=checkingMoves();
  const colors=new Map();
  function shade(from,to,flag){
+  const squares=flag===2&&board[from]?.toLowerCase()==='p'?[to]:pathSquares(from,to).slice(1);
   if(opponentKing)flag=3-flag;
-  for(const sq of pathSquares(from,to).slice(1))colors.set(sq,(colors.get(sq)||0)|flag);
+  for(const sq of squares)colors.set(sq,(colors.get(sq)||0)|flag);
  }
  function shadeSide(){
   for(const end of (phase==='king'?royal:expectedRays()))shade(king,end,1);
@@ -1751,8 +1755,9 @@ function finishPosition(){
  if(!together())totals.ms+=Math.max(0,performance.now()-phaseStart);
  stopKingExposure(false);
  review=true;phase='pieces';
+ const pawnNotes=[...checks].filter(m=>board[m.slice(0,2)]?.toLowerCase()==='p').map(m=>'Pion · '+m.slice(0,2)+' → '+m.slice(2)+(Math.abs(+m[1]-+m[3])===2?' · double poussée':''));
  const verdict=faults?'Lecture manquée · '+faults+' faute'+(faults>1?'s':''):checks.size?'Lecture exacte':'Exact · Aucun échec';
- message=checks.size||faults?[verdict,royalResult,compare('Échecs',picks,checks)].join('\n'):verdict;
+ message=checks.size||faults?[verdict,royalResult,compare('Échecs',picks,checks),...pawnNotes].join('\n'):verdict;
 }
 function act(){
  if(review){
