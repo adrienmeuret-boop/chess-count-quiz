@@ -1666,11 +1666,7 @@ function validStroke(from,to){
  const piece=board[from];if(!piece||(piece===piece.toUpperCase())===(board[king]==='K'))return false;
  const dx=Math.abs(from.charCodeAt(0)-to.charCodeAt(0)),dy=Math.abs(+from[1]-+to[1]);
  if(piece.toLowerCase()==='n')return dx*dy===2;
- if(piece.toLowerCase()==='p'){
-  const white=piece==='P',step=white?1:-1,advance=(+to[1]-+from[1])*step;
-  if(dx===1)return advance===1&&(board[to]? !sameCamp(piece,board[to]):checkingMoves().includes(from+to));
-  return !dx&&!board[to]&&(advance===1||(advance===2&&+from[1]===(white?2:7)&&!board[from[0]+(+from[1]+step)]));
- }
+ if(piece.toLowerCase()==='p')return dx===0||dx===1&&dy===1;
  return dx===0||dy===0||dx===dy;
 }
 function submitStroke(from,to){
@@ -1689,9 +1685,8 @@ function paint(){
  const moves=checkingMoves();
  const colors=new Map();
  function shade(from,to,flag){
-  const squares=flag===2&&board[from]?.toLowerCase()==='p'?[to]:pathSquares(from,to).slice(1);
   if(opponentKing)flag=3-flag;
-  for(const sq of squares)colors.set(sq,(colors.get(sq)||0)|flag);
+  for(const sq of pathSquares(from,to).slice(1))colors.set(sq,(colors.get(sq)||0)|flag);
  }
  function shadeSide(){
   for(const end of (phase==='king'?royal:expectedRays()))shade(king,end,1);
@@ -1755,9 +1750,8 @@ function finishPosition(){
  if(!together())totals.ms+=Math.max(0,performance.now()-phaseStart);
  stopKingExposure(false);
  review=true;phase='pieces';
- const pawnNotes=[...checks].filter(m=>board[m.slice(0,2)]?.toLowerCase()==='p').map(m=>'Pion · '+m.slice(0,2)+' → '+m.slice(2)+(Math.abs(+m[1]-+m[3])===2?' · double poussée':''));
  const verdict=faults?'Lecture manquée · '+faults+' faute'+(faults>1?'s':''):checks.size?'Lecture exacte':'Exact · Aucun échec';
- message=checks.size||faults?[verdict,royalResult,compare('Échecs',picks,checks),...pawnNotes].join('\n'):verdict;
+ message=checks.size||faults?[verdict,royalResult,compare('Échecs',picks,checks)].join('\n'):verdict;
 }
 function act(){
  if(review){
