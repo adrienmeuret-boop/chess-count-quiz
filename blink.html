@@ -170,7 +170,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
  <div class="account-heading"><h2 id="account-title">Mon compte</h2><form method="dialog"><button>Fermer</button></form></div>
  <div class="account-grid">
   <section class="account-group" aria-labelledby="account-profile-heading">
-   <h3 id="account-profile-heading">Profil joueur</h3>
+   <h3 id="account-profile-heading">Profils sur cet appareil</h3>
    <label class="account-field" for="profile">Joueur<select id="profile"></select></label>
    <label class="account-field" for="nickname">Nom du nouveau joueur<input id="nickname" maxlength="32" placeholder="Prénom ou surnom"></label>
    <button id="add-profile">Créer un profil</button>
@@ -179,7 +179,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
    <h3 id="account-bank-heading">Banque de parties</h3>
    <label class="account-field" for="bank">Banque active<select id="bank"><option value="base">Banque d’origine</option><option value="personal">Mes parties</option></select></label>
    <label class="account-field" for="pgn-identity">Pseudo dans le PGN (facultatif)<input id="pgn-identity" maxlength="64"></label>
-   <label class="account-field" for="game-side">Camp si le pseudo est introuvable<select id="game-side"><option value="both">Les deux</option><option value="w">Blancs</option><option value="b">Noirs</option></select></label>
+   <label class="account-field" for="game-side">Si ton pseudo ne figure pas dans une partie<select id="game-side"><option value="skip">Ignorer cette partie</option><option value="w">J’y joue les blancs</option><option value="b">J’y joue les noirs</option><option value="both">Importer sans diagnostic personnel</option></select></label>
    <label class="account-field" for="pgn">Ajouter un PGN<input type="file" id="pgn" accept=".pgn,text/plain,application/x-chess-pgn"></label>
   </section>
   <section class="account-group" aria-labelledby="account-backup-heading">
@@ -225,6 +225,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
   </div>
   <p id="play-step"></p>
   <p id="question" aria-live="polite"></p>
+  <div id="link-roles" hidden><button type="button" id="source-role">Attaquants</button> <button type="button" id="target-role">Cibles</button></div>
   <p id="selection-count" class="muted" aria-live="polite"></p>
   <div class="actions play-actions">
    <button id="action" class="primary">Afficher</button>
@@ -309,7 +310,11 @@ try {
 } catch {}
 let saved = family.players[family.active] ?? family.players[0];
 let selectedReport=null, statsMode='all';
-let linkTargets;
+let linkTargets, targetRole=false;
+function campName(white){return white?'blanc':'noir';}
+function campIcon(white){return white?'♔':'♚';}
+function toggleSquare(list,square){const index=list.indexOf(square);if(index<0)list.push(square);else list.splice(index,1);}
+
 let inputDevices=new Set();
 let task, seriesExposure, stage, focusIndex, markedTargets, markedLinks, reviewAnswer, flashChallenge, reviewFocus, pathResult;
 let mode = 'train', queue, current, phase, picked, results, started, timer, shown;
@@ -400,6 +405,7 @@ async function addPGN(file, player, fallback, chessLoader = () => import('https:
   const site=lichessSource(headers.Site)?.split('#')[0];
   const identity = nickname.toLowerCase();
   const side = headers.White?.toLowerCase() === identity ? 'w' : headers.Black?.toLowerCase() === identity ? 'b' : fallback;
+  if(side==='skip'){skipped++;continue;}
   const annotations=mainlineAnnotations(game,moves);
   if(annotations.analysed) auditGame(moves,side,Chess,audit,annotations);
   let added=0;
@@ -555,9 +561,9 @@ function exerciseAxes(item, link = item.link) {
   complexity:relations>=40?'40+ relations':relations>=20?'20–39 relations':'0–19 relations'
  };
 }
-function weakAxes(player, currentMode) {
+function weakAxes(player) {
  const totals={};
- for(const visit of player.visits.filter(v=>v.mode===currentMode&&v.scoreVersion===2).slice(-10)) {
+ for(const visit of player.visits.filter(v=>['train','vision'].includes(v.mode)&&v.scoreVersion===2).slice(-10)) {
   for(const [key,value] of Object.entries(visit.axes??{})) {
    const row=totals[key]??={correct:0,total:0};
    row.correct+=value.correct;
@@ -567,7 +573,7 @@ function weakAxes(player, currentMode) {
  return totals;
 }
 const exposureSteps=[0,5000,1500,1000];
-const pathOrder=[6,2,1,4];
+const pathOrder=[6,1,4,2];
 const maxLevel=10;
 const exerciseNames={1:'Attaques/Défenses',4:'Relier',2:'Balayer l’échiquier',3:'Pièces exposées (ancien parcours)',5:'Croisements (ancien)',6:'Cases d’échec'};
 function pathState(player) {
@@ -575,8 +581,10 @@ function pathState(player) {
  const level=Number.isInteger(p?.level)?Math.min(maxLevel,Math.max(1,p.level)):1;
  const legacySweep=p?.stage===3&&!p.complete;
  const currentStage=p?.stage===3?(p.complete?2:5):p?.stage===2&&!p.layout&&!p.complete?5:p?.stage;
+ const prior=[6,2,1,4];
+ const completed=p?.completedStages??(p?.complete?prior:prior.slice(0,Math.max(0,prior.indexOf(currentStage))));
  return p && pathOrder.includes(currentStage) && exposureSteps.includes(p.ms)
-  ? {level,stage:currentStage,layout:2,sweepDone:legacySweep||!!p.sweepDone,ms:0,complete:p.complete===true,scoreVersion:2,pieceTotals:p.scoreVersion===2?p.pieceTotals??{}:{},trackedStages:p.scoreVersion===2?p.trackedStages??0:0} : {level:1,stage:6,layout:3,ms:0,complete:false,pieceTotals:{},trackedStages:0};
+  ? {level,stage:pathOrder.find(st=>!completed.includes(st))??currentStage,completedStages:completed,layout:4,sweepDone:legacySweep||!!p.sweepDone,ms:0,complete:p.complete===true,scoreVersion:2,pieceTotals:p.scoreVersion===2?p.pieceTotals??{}:{},trackedStages:p.scoreVersion===2?p.trackedStages??0:0} : {level:1,stage:6,completedStages:[],layout:4,ms:0,complete:false,pieceTotals:{},trackedStages:0};
 }
 function testRuns(player,ms) {
  const n=player.testRuns?.[ms];
@@ -606,8 +614,9 @@ function progressPath(player, objectives, axes) {
    p.pieceTotals[name]={correct:before.correct+row.correct,total:before.total+row.total};
   }
   p.trackedStages++;
-  const next=pathOrder[pathOrder.indexOf(p.stage)+1];
-  if(next&&!(p.sweepDone&&next===2))p.stage=next;
+  p.completedStages=[...new Set([...p.completedStages,p.stage])];
+  const next=pathOrder.find(st=>!p.completedStages.includes(st));
+  if(next)p.stage=next;
   else p.complete=true;
  }
  player.path=p;
@@ -693,9 +702,18 @@ function start(nextMode, challenge=null) {
  if(stage===6){
   const ranked=kingBank.map(item=>({item,random:Math.random(),seen:saved.seen[item.fen]||0,load:item.moves.length+item.ownChecks.length}));
   const level=sessionLevel;
+  const recent=weakAxes(saved);
+  const score=item=>{
+   const board=piecesFromFen(item.fen.split(' ')[0]);
+   return Math.max(0,...[...item.moves,...item.ownChecks].map(m=>{
+    const row=recent['piece|'+names[' pnbrqk'.indexOf(board[m.slice(0,2)].toLowerCase())]];
+    return row?.total>=5?Math.max(0,0.7-row.correct/row.total):0;
+   }));
+  };
   const candidates=ranked.filter(r=>r.load<=Math.min(10,2+level));
   candidates.sort((a,b)=>a.seen-b.seen||a.random-b.random);
-  queue=path.complete&&mode==='train'&&!challenge?[]:candidates.slice(0,6).map(r=>r.item);
+  const targeted=candidates.map(r=>({r,score:score(r.item)})).filter(v=>v.score>0).sort((a,b)=>b.score-a.score).slice(0,2).map(v=>v.r);
+  queue=path.complete&&mode==='train'&&!challenge?[]:[...targeted,...candidates.filter(r=>!targeted.includes(r)).slice(0,6-targeted.length)].sort((a,b)=>a.random-b.random).map(r=>r.item);
  }else{
  const defaultBank=positions.filter(item=>!item.reserve);
  const suitable=item=>stage!==5||/[brq]/i.test(item.fen)&&relationTask(item,5).king;
@@ -720,18 +738,20 @@ function start(nextMode, challenge=null) {
   queue = bank.sort((a,b) => (saved.seen[a.fen] ?? 0)-(saved.seen[b.fen] ?? 0) ||
    random.get(a)-random.get(b) || a.fen.localeCompare(b.fen));
   const ranked=priorities(saved.diagnostic?.annotated ? saved.diagnostic : null).slice(0,2).map(([key])=>key);
-  const matching=item=>ranked.includes(motif(' pnbrqk'[item.attacker],...item.link));
-  const totals=weakAxes(saved,mode);
-  const weakness=item=>Object.entries(exerciseAxes(item)).reduce((score,[axis,value])=>{
-   const row=totals[axis+'|'+value];
-   return score+(row?.total>=5 ? Math.max(0,(row.total-row.correct)/(row.total+5)-.2) : 0);
-  },0);
-  const scores=new Map(queue.map(item=>[item,weakness(item)]));
-  const hasPractice=Object.values(totals).some(row=>row.total>=5&&row.correct/row.total<.7);
-  const long=ranked.length||hasPractice ? queue.slice().sort((a,b)=>
-   ((matching(b)?1:0)+scores.get(b))-((matching(a)?1:0)+scores.get(a))
-  ).filter(item=>matching(item)||scores.get(item)>0).slice(0,Math.min(6,seriesLimit-1)) :
-   queue.filter(item => item.distance >= 4 && [3,5].includes(item.attacker)).slice(0,4);
+  const totals=weakAxes(saved);
+  const score=item=>{
+   const board=piecesFromFen(item.fen);
+   const links=relationTask(item,stage).links;
+   let best=0;
+   for(const {from,to} of links){
+    const piece=board[from].toLowerCase(),dx=Math.abs(from.charCodeAt(0)-to.charCodeAt(0)),dy=Math.abs(+from[1]-+to[1]);
+    const distance=Math.max(dx,dy),keys=['piece|'+names[' pnbrqk'.indexOf(piece)],'distance|'+(distance>=4?'4 cases ou plus':distance>=2?'2–3 cases':'1 case')];
+    const weakness=keys.reduce((sum,key)=>{const row=totals[key];return sum+(row?.total>=5?Math.max(0,.7-row.correct/row.total):0);},0);
+    best=Math.max(best,weakness+Number(ranked.includes(motif(piece,from,to))));
+   }
+   return best;
+  };
+  const long=queue.map(item=>({item,score:score(item)})).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,Math.floor(seriesLimit/3)).map(x=>x.item);
   queue = [...long,...queue.filter(item => !long.includes(item)).slice(0,seriesLimit-long.length)]
    .sort((a,b) => random.get(a)-random.get(b));
  }
@@ -818,7 +838,7 @@ function next() {
  
  current = queue[results.length];
  picked = [];
- focusIndex=0;
+ focusIndex=0;targetRole=false;
  markedTargets=[];
  markedLinks=[];
  linkTargets=[];
@@ -979,8 +999,8 @@ function drawBoard() {
   if(identifyingLinks&&picked.includes(square)&&linkBoard[square]){
    button.classList.add(sameCamp(linkBoard[square],linkBoard[focus])?'picked-protector':'picked-attacker');
   }else if((phase==='answer'||(reviewing&&reviewAnswer.ok))&&stage===4){
-   const source=picked.includes(square)||markedLinks.some(k=>k.slice(0,2)===square);
-   const target=markedLinks.some(k=>k.slice(2)===square);
+   const source=picked.includes(square);
+   const target=markedTargets.includes(square);
    if(source||target){button.setAttribute('aria-pressed','true');button.classList.add(target?'picked-target':'picked-attacker');if(source&&target)button.classList.add('dual-role');}
   }
   const piece = data[square];
@@ -1010,15 +1030,7 @@ function drawBoard() {
    if(square===focus)return;
    if(stage===4){
     const board=piecesFromFen(current.fen);
-    if(bothCamps(4)){
-     if(!picked.length){if(board[square])picked=[square];}
-     else if(square===picked[0])picked=[];
-     else{const key=picked[0]+square;markedLinks=markedLinks.includes(key)?markedLinks.filter(k=>k!==key):[...markedLinks,key];picked=[];}
-    }else if(board[square]&&!isFriendlyPiece(board[square]))picked=picked[0]===square?[]:[square];
-    else if(picked[0]){
-     const key=picked[0]+square;
-     markedLinks=markedLinks.includes(key)?markedLinks.filter(k=>k!==key):[...markedLinks,key];
-    }
+    if(board[square])toggleSquare((bothCamps(4)?targetRole:isFriendlyPiece(board[square]))?markedTargets:picked,square);
    }else picked=picked.includes(square)?picked.filter(s=>s!==square):[...picked,square];
    drawBoard();
    get('board').children[index].focus();
@@ -1029,10 +1041,12 @@ function drawBoard() {
  const count=get('selection-count');
  get('clear').hidden=true;
  count.textContent=selecting&&picked.length?picked.length+' '+(picked.length===1?'case sélectionnée':'cases sélectionnées'):'';
- if(selecting&&stage===4)get('action').textContent=markedLinks.length?'Valider':'Aucune réponse';
+ get('link-roles').hidden=!(selecting&&stage===4&&bothCamps(4));
+ get('target-role').setAttribute('aria-pressed',String(targetRole));get('source-role').setAttribute('aria-pressed',String(!targetRole));
+ if(selecting&&stage===4)get('action').textContent=(markedTargets.length||picked.length)?'Valider':'Aucune réponse';
  else if(selecting)get('action').textContent=picked.length?'Valider':
   'Aucune réponse';
- get('action').disabled = phase === 'flash'||(selecting&&stage===4&&picked.length>0&&!markedLinks.some(k=>k.startsWith(picked[0])));
+ get('action').disabled = phase === 'flash';
  const arrow = get('arrow');
  arrow.replaceChildren();
  if(phase==='review'&&reviewAnswer){
@@ -1082,7 +1096,7 @@ function drawPathMap() {
  const active=pathOrder.indexOf(path.stage);
  map.replaceChildren(...pathOrder.map((exercise,index)=>{
   const item=document.createElement('li');
-  const done=index<active||path.complete;
+  const done=path.completedStages.includes(exercise)||path.complete;
   const current=index===active&&!path.complete;
   if(current)item.setAttribute('aria-current','step');
   if(done)item.className='path-done';
@@ -1119,15 +1133,15 @@ function render() {
   appendTurn(status,(current.turn??(current.white?'b':'w'))==='w');
  }
  get('question').textContent=!current ? (results.length?'Série terminée':'Les deux tests de cette durée sont terminés.') :
-  stage===4?(readsOpponent()?'Relie tes attaquants à leurs cibles.':'Relie les attaquants adverses à leurs cibles.'):
-  stage===1?(piecesFromFen(current.fen)[task.focus]?.toLowerCase()==='k'?(readsOpponent()?'Qui met le roi adverse en échec ?':'Qui met ton roi en échec ?'):'Qui attaque, protège ou soutient en ligne la pièce en '+task.focus+' ?'):
+  stage===4?campIcon(!current.white)+' Marque les attaquants '+campName(!current.white)+'s et leurs cibles.':
+  stage===1?campIcon(current.white)+(piecesFromFen(current.fen)[task.focus]?.toLowerCase()==='k'?' Qui met le roi '+campName(current.white)+' en échec ?':' Qui attaque ou défend la pièce en '+task.focus+', directement ou en batterie ?'):
   stage===5?'Quelles cases vides relient '+({r:'la tour',b:'le fou',q:'la dame'}[piecesFromFen(current.fen)[task.from]?.toLowerCase()]||'la pièce')+' '+task.from+' au roi '+task.king+' sur les lignes de cette pièce ?':
-  (readsOpponent()?'Marque les pièces et pions adverses que tu attaques.':'Marque tes pièces et pions attaqués.');
+  (campIcon(current.white)+' Marque les pièces et pions '+campName(current.white)+'s attaqués.');
   if(current&&bothCamps(stage)){
-   get('question').textContent=stage===2?'Marque les pièces et pions attaqués des deux camps.':'Relie tous les attaquants des deux camps à leurs cibles.';
+   get('question').textContent=stage===2?'♔ ♚ Marque les pièces et pions attaqués des deux camps.':'♔ ♚ Marque les attaquants et leurs cibles.';
   }
-  get('question').hidden=phase==='links-ready';
- if(phase==='links')get('question').textContent='Marque les attaquants, les défenseurs et leurs soutiens en ligne';
+  get('question').hidden=phase==='links-ready'||phase==='review';
+ if(phase==='links')get('question').textContent=campIcon(piecesFromFen(current.fen)[linkTargets[focusIndex]]===piecesFromFen(current.fen)[linkTargets[focusIndex]].toUpperCase())+' Marque les attaquants et défenseurs de '+linkTargets[focusIndex]+', batteries comprises.';
  const pathLevel=pathState(saved);
  const finishedPath=mode==='train'&&pathLevel.complete;
  if(!current&&mode==='vision')get('question').textContent='Série terminée · '+(results.reduce((n,r)=>n+r.ms,0)/1000).toLocaleString('fr',{maximumFractionDigits:1})+' s';
@@ -1136,7 +1150,7 @@ function render() {
  get('none').hidden=true;
  get('action').textContent={ready:'Afficher',flash:'Observe',answer:picked.length?'Valider':'Aucune réponse','links-ready':'Vérifier attaquants/défenseurs',links:picked.length?'Valider les liens':'Aucune réponse',review:'Suivant',done:mode==='train'?'Continuer le parcours':'Nouvelle série'}[phase];
  get('play-step').textContent=answer?
-  (stage===4?(bothCamps(stage)?'Touche l’attaquant puis sa cible pour chaque lien.':'Touche chaque attaquant puis ses cibles. Compte aussi le roi en échec.'):stage===1?'Marque toutes les pièces demandées.':stage===5?'Marque les cases vides. Chaque ligne s’arrête au premier obstacle.':''):'';
+  (stage===4||stage===1?'':stage===5?'Marque les cases vides. Chaque ligne s’arrête au premier obstacle.':''):'';
  if(stage!==2||phase==='links')colorRelationWords(get('question'));
  colorRelationWords(get('play-step'));
  get('action').hidden=phase==='done'&&((mode==='test'&&!results.length)||(finishedPath&&!flashChallenge&&pathLevel.level===maxLevel));
@@ -1170,7 +1184,7 @@ function render() {
  }
  if(phase==='review'){
   const {found,expected,falseCount,attack,defence}=reviewAnswer;
-  if(task.links.some(l=>l.battery&&reviewAnswer.linkCheck.missed.some(k=>k.startsWith(linkKey(l)))))addResult('Batterie manquée','soutien en ligne',false);
+  if(task.links.some(l=>l.battery&&reviewAnswer.linkCheck.missed.some(k=>k.startsWith(linkKey(l)))))addResult('Batterie manquée','pièce alignée derrière une alliée',false);
   addResult(stage===2?'Score':stage===5?'Croisements trouvés':'Trouvés',expected?found+'/'+expected:(reviewAnswer.ok?'1/1':'0/1'),reviewAnswer.ok||expected>0&&found===expected);
   if(!expected)addResult('Aucune réponse',reviewAnswer.ok?'1/1':'0/1',reviewAnswer.ok);
   if(stage===2){
@@ -1183,7 +1197,9 @@ function render() {
    const exposed=task.targets.filter(s=>board[s].toLowerCase()!=='k'&&!task.allLinks.some(l=>l.to===s&&l.defence));
    if(exposed.length){const row=document.createElement('div');row.textContent='Attaquées sans défense directe : '+exposed.join(', ');feedback.append(row);}
   }
-  if(task.links.length){
+  if(stage===4){
+   for(const [label,check] of [['Attaquants',reviewAnswer.sources],['Cibles',reviewAnswer.targets]])addResult(label,check.correct.length+'/'+(check.correct.length+check.missed.length),!check.missed.length);
+  }else if(task.links.length){
    for(const [label,value] of [['Attaques',attack],['Protections',defence]]){
     const [correct,possible]=value.split('/');
     if(Number(possible))addResult(label,value,correct===possible);
@@ -1227,11 +1243,25 @@ function render() {
  }
 }
 
+function finishMarkedPieces(skip){
+ const sources=evaluateSet([...new Set(task.links.map(l=>l.from))],picked);
+ const targets=evaluateSet([...new Set(task.links.map(l=>l.to))],markedTargets);
+ const found=sources.correct.length+targets.correct.length,expected=found+sources.missed.length+targets.missed.length;
+ const falseCount=sources.false.length+targets.false.length,ok=!skip&&found===expected&&!falseCount;
+ const board=piecesFromFen(current.fen),axes=[];
+ for(const [check,axis] of [[sources,'piece'],[targets,'target']]){
+  for(const sq of [...check.correct,...check.missed])axes.push({values:{[axis]:names[' pnbrqk'.indexOf(board[sq].toLowerCase())],color:board[sq]===board[sq].toUpperCase()?'Blancs':'Noirs'},ok:check.correct.includes(sq)});
+ }
+ reviewAnswer={ok,found,expected,falseCount,sources,targets,correct:[...sources.correct,...targets.correct],missed:[...sources.missed,...targets.missed],false:[...sources.false,...targets.false],linkCheck:{missed:[],false:[]}};
+ results.push({probe:!!current.probe,ok,found:found+Number(!expected&&ok),expected:Math.max(1,expected),falseCount,axes,emptyResponse:!expected||!picked.length&&!markedTargets.length,ms:performance.now()-started});
+ recordResult();phase='review';render();
+}
 function finishAnswer(skip=false) {
+ if(stage===4){finishMarkedPieces(skip);return;}
  if(!skip&&phase==='answer'&&stage===2&&picked.length){
   markedTargets=[...picked];
   const verifiableTargets=new Set(task.links.map(link=>link.to));
-  linkTargets=task.targets.filter(square=>markedTargets.includes(square)&&verifiableTargets.has(square)).sort((a,b)=>task.links.filter(l=>l.to===b).length-task.links.filter(l=>l.to===a).length).slice(0,1);
+  linkTargets=task.targets.filter(square=>markedTargets.includes(square)&&verifiableTargets.has(square)).sort((a,b)=>task.links.filter(l=>l.to===b).length-task.links.filter(l=>l.to===a).length);
   if(linkTargets.length){picked=[];phase='links-ready';render();return;}
  }
  if(phase==='links'&&!skip){
@@ -1471,6 +1501,7 @@ get('action').addEventListener('click',()=>{
  }
  if(!get('action').disabled&&!get('action').hidden)get('action').focus();
 });
+for(const [id,target] of [['source-role',false],['target-role',true]])get(id).addEventListener('click',()=>{targetRole=target;drawBoard();});
 get('clear').addEventListener('click',()=>{picked=[];render();});
 get('skip').addEventListener('click',()=>finishAnswer(true));
 get('exercise').addEventListener('change',()=>start('vision'));
@@ -1542,7 +1573,7 @@ function drawRewards(){
  const h=document.createElement('h3');h.textContent='Jeu libre · Niveau '+rewardLevel+(rewardLevel>unlocked?' · À débloquer':'');root.append(h);
  const table=document.createElement('table');table.className='reward-grid';
  const header=table.createTHead().insertRow();header.append(document.createElement('th'));
- for(const label of ['Cases\nd’échec','Balayer\nl’échiquier','Attaques /\nDéfenses','Relier']){
+ for(const label of ['Cases\nd’échec','Attaques /\nDéfenses','Relier','Balayer\nl’échiquier']){
   const th=document.createElement('th');th.textContent=label;header.append(th);
  }
  const body=table.createTBody(),visits=[...(saved.archives??[]).flatMap(c=>c.visits??[]),...saved.visits];
@@ -1698,8 +1729,9 @@ function paint(){
   shade(drag.from,royalPreview?(royalRay(drag.over)||drag.over):drag.over,royalPreview?1:2);
  }
  for(const cell of el('board').children)cell.dataset.light=colors.get(cell.dataset.square)||0;
- el('question').textContent=review?(opponentKing?'Bilan · Roi adverse':'Bilan · Ton roi'):phase==='king'?(opponentKing?'Depuis le roi adverse, trace toutes les lignes menant à tes échecs.':'Depuis ton roi, trace toutes les lignes menant aux échecs adverses.'):(opponentKing?'Relie tes pièces à toutes leurs cases d’échec.':'Relie les pièces adverses à toutes leurs cases d’échec.');
- if(together())el('question').textContent=review?'Bilan · Deux rois':phase==='king'?'Depuis les deux rois, trace les lignes menant à un échec.':'Relie les pièces des deux camps à leurs cases d’échec.';
+ const whiteKing=board[king]==='K';
+ el('question').hidden=review;
+ el('question').textContent=review?'':together()?(phase==='king'?'♔ ♚ Depuis les deux rois, trace les lignes menant à un échec.':'♔ ♚ Relie les pièces des deux camps à leurs cases d’échec.'):phase==='king'?campIcon(whiteKing)+' Depuis le roi '+campName(whiteKing)+', trace les lignes menant à un échec.':campIcon(!whiteKing)+' Relie les pièces '+(whiteKing?'noires':'blanches')+' à leurs cases d’échec.';
  const feedback=el('feedback');
  if(feedback.dataset.message!==message||feedback.textContent!==message.split('\n').join('')){
   feedback.dataset.message=message;feedback.replaceChildren();
@@ -1712,7 +1744,7 @@ function paint(){
   }
  }
  const a=el('action'),choices=phase==='king'?royal:picks;
- a.textContent=review?(!opponentKing?'Lire le roi adverse':results.length+1===queue.length?'Voir le bilan':'Position suivante'):(together()?pairs.some(p=>(phase==='king'?p.royal:p.picks).size):choices.size)?'Valider':'Aucun échec';
+ a.textContent=review?(!opponentKing?'Lire le roi '+campName(board[king]!=='K'):results.length+1===queue.length?'Voir le bilan':'Position suivante'):(together()?pairs.some(p=>(phase==='king'?p.royal:p.picks).size):choices.size)?'Valider':'Aucun échec';
  if(together()&&review)a.textContent=results.length+1===queue.length?'Voir le bilan':'Position suivante';
 }
 const grid=el('board');
@@ -1788,6 +1820,7 @@ function resetRead(){
  if(seriesExposure)kingTimer=setTimeout(()=>grid.classList.add('king-mask'),seriesExposure);
 }
 function open(){
+ get('link-roles').hidden=true;
  totals={expected:0,found:0,falseCount:0,axes:[],ms:0,emptyResponse:false,emptyChecks:{correct:0,total:0}};
  pairs=[0,1].map(()=>({royal:new Set(),picks:new Set()}));({picks,royal}=pairs[0]);opponentKing=false;grid.classList.add('king-board');
  get('arrow').replaceChildren();get('test-review').replaceChildren();
