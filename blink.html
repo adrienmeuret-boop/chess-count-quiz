@@ -179,6 +179,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .prompt-king{height:1em;width:1em;vertical-align:-.13em}
 .badge-levels{width:100%;box-sizing:border-box;justify-items:center;align-items:start}
 .badge-levels .level-badge{box-sizing:border-box;width:100%;max-width:34px;min-height:0;height:auto;aspect-ratio:3/4;padding:1px 0 4px;line-height:1}
+.gallery-grid td{text-align:center}.gallery-grid td svg{width:32%;max-width:29px;vertical-align:middle}.gallery-grid th.badge-levels{display:table-cell}.gallery-grid .level-badge{display:inline-grid;place-items:center}.gallery-grid .level-badge[data-complete=false]::before{background:#111}.gallery-grid th{white-space:pre-line}
 </style>
 
 <dialog id="account" aria-labelledby="account-title">
@@ -1935,8 +1936,35 @@ function open(){
 }
 return {open,act};
 })();
-refreshProfiles();
-start('train');
+function showRewardGallery(){
+ const dialog=get('rewards'), root=get('reward-levels');
+ dialog.querySelector('h2').textContent='Aperçu des récompenses';
+ const table=document.createElement('table');
+ table.className='reward-grid gallery-grid';
+ const header=table.createTHead().insertRow();
+ for(const label of ['Niveau','Cases\nd’échec','Attaque/\nDéfense','Relier','Balayer']){
+  const th=document.createElement('th');th.scope='col';th.textContent=label;header.append(th);
+ }
+ const body=table.createTBody();
+ for(let level=0;level<=maxLevel;level++){
+  const row=body.insertRow(),cell=document.createElement('th'),flag=document.createElement('span');
+  cell.scope='row';cell.className='badge-levels';
+  flag.className='level-badge';flag.dataset.complete=String(level>0);
+  flag.setAttribute('aria-label',level?'Niveau '+level:'Verrouillé');
+  if(level){flag.textContent=level;flag.style.setProperty('--flag-hue',levelHues[level-1]);flag.style.clipPath='polygon(0 0,100% 0,'+flagHems[level-1]+')';}
+  cell.append(flag);row.append(cell);
+  for(const stage of pathOrder){
+   const group=row.insertCell();
+   for(const rank of (level?[1,2,3]:[0]))group.append(heraldry(stage,level||1,rank));
+  }
+ }
+ const note=document.createElement('p');note.textContent='Bronze · Argent · Or';
+ root.replaceChildren(note,table);
+ dialog.addEventListener('close',()=>location.replace(location.pathname),{once:true});
+ dialog.showModal();
+}
+if(new URLSearchParams(location.search).get('apercu')==='recompenses')showRewardGallery();
+else{refreshProfiles();start('train');}
 
 
 </script>
