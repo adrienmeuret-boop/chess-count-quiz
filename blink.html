@@ -164,6 +164,12 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .badge-levels{grid-template-columns:repeat(10,minmax(0,1fr));gap:3px}
 .level-badge{padding:6px 0;min-width:0;text-align:center;clip-path:polygon(0 0,100% 0,100% 78%,50% 100%,0 78%)}.level-badge[data-complete=true]{border-bottom:3px solid #daa54e}.level-badge[aria-pressed=true]{background:#90693f;color:white}
 .reward-grid{table-layout:fixed}.reward-grid td{min-width:0}.reward-grid thead th,.reward-grid thead th:nth-child(2){white-space:pre-line;line-height:1.1}.reward-grid .reward-cell{width:100%;height:36px;min-height:0;padding:1px 2px;display:flex;align-items:center;justify-content:center;gap:2px}.reward-grid .shield{height:18px;width:17px;font-size:11px}.reward-grid th:first-child{width:13%}
+ .prompt-king{height:1.55em;width:1.55em;vertical-align:middle;margin-right:.22em;background:#bdb2a4;border-radius:4px}
+ .reward-grid .reward-cell,.reward-grid .reward-cell:hover{background:transparent;border:0;box-shadow:none;color:inherit}.reward-grid .reward-cell svg{height:32px;width:32px;flex-shrink:0}.reward-grid .reward-cell:disabled{opacity:.72}
+ .badge-levels .level-badge{isolation:isolate;position:relative;background:#fff;color:white;border:0;min-height:34px;clip-path:polygon(0 0,100% 0,100% 76%,50% 100%,0 76%);}
+ .level-badge::before{content:'';position:absolute;inset:1.5px;clip-path:inherit;background:hsl(var(--flag-hue) 27% 22%);z-index:-1}
+ .level-badge[aria-pressed=true]::before,.level-badge[data-complete=true]::before{background:hsl(var(--flag-hue) 55% 36%)}
+ .level-badge[aria-pressed=true]{text-decoration:underline;text-underline-offset:2px}.history-controls{display:flex;flex-wrap:wrap;gap:6px}.assessment-history li{display:flex;align-items:center;gap:5px}.assessment-history li>button:first-child{flex:1}
 </style>
 
 <dialog id="account" aria-labelledby="account-title">
@@ -178,8 +184,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
   <section class="account-group" aria-labelledby="account-bank-heading">
    <h3 id="account-bank-heading">Banque de parties</h3>
    <label class="account-field" for="bank">Banque active<select id="bank"><option value="base">Banque d’origine</option><option value="personal">Mes parties</option></select></label>
-   <label class="account-field" for="pgn-identity">Pseudo dans le PGN (facultatif)<input id="pgn-identity" maxlength="64"></label>
-   <label class="account-field" for="game-side">Si ton pseudo ne figure pas dans une partie<select id="game-side"><option value="skip">Ignorer cette partie</option><option value="w">J’y joue les blancs</option><option value="b">J’y joue les noirs</option><option value="both">Importer sans diagnostic personnel</option></select></label>
+   <label class="account-field" for="pgn-identity">Pseudo dans le PGN (obligatoire)<input id="pgn-identity" required maxlength="64"></label>
    <label class="account-field" for="pgn">Ajouter un PGN<input type="file" id="pgn" accept=".pgn,text/plain,application/x-chess-pgn"></label>
   </section>
   <section class="account-group" aria-labelledby="account-backup-heading">
@@ -385,13 +390,15 @@ function cleanProfile(input) {
  return player;
 }
 
-async function addPGN(file, player, fallback, chessLoader = () => import('https://esm.sh/chess.js@1.4.0'), nickname = player.name) {
+async function addPGN(file, player, nickname, chessLoader = () => import('https://esm.sh/chess.js@1.4.0')) {
  if (file.size > 5_000_000) throw Error('Fichier trop volumineux. Utilise un PGN de 5 Mo maximum.');
+ const identity=nickname.trim().toLowerCase();
+ if(!identity)throw Error('Entre ton pseudo avant d’importer.');
  const {Chess} = await chessLoader();
  const pgn = (await file.text()).replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').trim();
  const games = pgn.split(/\n[\t ]*\n(?=\s*\[[A-Z][A-Za-z0-9_]*\s+")/).filter(Boolean);
  const unique = new Map(player.bank.map(item=>[item.fen+' '+item.white,item]));
- let read=0, skipped=0;
+ let read=0, skipped=0, matched=0;
  const audit={games:0,counts:{}};
  const originalSize=unique.size;
  for (const game of games.slice(0,250)) {
@@ -403,9 +410,8 @@ async function addPGN(file, player, fallback, chessLoader = () => import('https:
   read++;
   const headers = chess.getHeaders();
   const site=lichessSource(headers.Site)?.split('#')[0];
-  const identity = nickname.toLowerCase();
-  const side = headers.White?.toLowerCase() === identity ? 'w' : headers.Black?.toLowerCase() === identity ? 'b' : fallback;
-  if(side==='skip'){skipped++;continue;}
+  const side = headers.White?.toLowerCase() === identity ? 'w' : headers.Black?.toLowerCase() === identity ? 'b' : null;
+  if(!side){skipped++;continue;}matched++;
   const annotations=mainlineAnnotations(game,moves);
   if(annotations.analysed) auditGame(moves,side,Chess,audit,annotations);
   let added=0;
@@ -435,6 +441,7 @@ async function addPGN(file, player, fallback, chessLoader = () => import('https:
    added++;
   }
  }
+ if(!matched)throw Error('Aucune partie lisible avec ce pseudo dans les Blancs ou les Noirs.');
  player.bank=[...unique.values()];
  if(audit.games>=50) player.diagnostic={...audit,annotated:true};
  return {read,skipped,audited:audit.games,added:unique.size-originalSize,remaining:Math.max(0,games.length-250)};
@@ -519,7 +526,7 @@ function drawDiagnostic() {
  const audit=saved.diagnostic?.annotated ? saved.diagnostic : null;
  const heading=document.createElement('p');
  heading.textContent=audit ? 'Diagnostic sur '+audit.games+' parties · gaffes annotées et prises directes' :
-  'Pour un diagnostic, importe au moins 50 parties analysées par Lichess (export PGN avec évaluations). Utilise ton pseudo Lichess ou indique ton camp si tu as joué une seule couleur.';
+  'Pour un diagnostic, importe au moins 50 parties analysées par Lichess (export PGN avec évaluations). Entre le pseudo utilisé dans tes parties.';
  box.append(heading);
  if(!audit) return;
  const ranked=priorities(audit);
@@ -1401,10 +1408,22 @@ function assessmentPriority(reports) {
  const [piece,direction,distance]=weakest.pattern.split('~');
  return weakest.missed+'/'+weakest.total+' manqués · '+piece+' · '+direction.toLowerCase()+' · '+distance;
 }
+function removeHistory(kind,archive,report){
+ const list=archive?archive.visits:saved.visits;
+ if(kind==='cycle'&&(!archive||!saved.archives.includes(archive))||kind==='session'&&!list.includes(report))return;
+ const label=kind==='cycle'?'ce cycle archivé et ses séances':kind==='all'?'toutes les séances de ce profil, y compris les séances archivées':'cette séance';
+ if(!window.confirm('Supprimer définitivement '+label+' ?'))return;
+ const previous=JSON.stringify(saved);
+ if(kind==='cycle')saved.archives.splice(saved.archives.indexOf(archive),1);
+ else if(kind==='all'){saved.visits=[];for(const cycle of saved.archives??[])cycle.visits=[];}
+ else list.splice(list.indexOf(report),1);
+ if(!persist()){Object.assign(saved,JSON.parse(previous));return;}
+ selectedReport=null;if(kind==='cycle')get('cycle').value='';drawStats();
+}
 function drawStats() {
  const root=get('stats'), cards=get('chart'), cycle=get('cycle');
  const selectedCycle=cycle.value;
- const archives=(saved.archives??[]).map((archive,index)=>({archive,index})).filter(({archive})=>archive.visits.some(visit=>isStatsSession(visit)));
+ const archives=(saved.archives??[]).map((archive,index)=>({archive,index}));
  cycle.replaceChildren();
  for(const [value,label] of [['','En cours'],...archives.map(({archive,index})=>[String(index),'Cycle '+(index+1)+' · '+new Date(archive.date).toLocaleDateString('fr')])]){
   const option=document.createElement('option');option.value=value;option.textContent=label;cycle.append(option);
@@ -1417,6 +1436,12 @@ function drawStats() {
  root.replaceChildren();cards.replaceChildren();
  drawVolumes(shownReports);
  get('progress-context').textContent=selected?sessionLabel(selected):reports.length?reports.length+' session'+(reports.length>1?'s terminées':' terminée'):'Aucune session terminée pour ce filtre.';
+ const archive=cycle.value===''?null:saved.archives[Number(cycle.value)];
+ const controls=document.createElement('div');controls.className='history-controls';
+ function deletion(text,kind,report){const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=()=>removeHistory(kind,archive,report);return b;}
+ if(archive)controls.append(deletion('Supprimer ce cycle archivé','cycle'));
+ if(saved.visits.length||saved.archives?.some(c=>c.visits.length))controls.append(deletion('Supprimer toutes les sessions','all'));
+ root.append(controls);
  if(!reports.length)return;
  const totals=shownReports.reduce((sum,report)=>({
   correct:sum.correct+report.correct,total:sum.total+report.total,falseCount:sum.falseCount+(report.falseCount??0)
@@ -1447,7 +1472,7 @@ function drawStats() {
  }
  const heading=document.createElement('h2');heading.textContent='Sessions terminées';root.append(heading);
  const list=document.createElement('ul');list.className='assessment-history';
- for(const report of reports.slice(-12).reverse()){
+ for(const report of reports.slice().reverse()){
   const entry=document.createElement('li'), button=document.createElement('button');
   button.type='button';
   button.textContent=sessionLabel(report)+' · '+report.correct+'/'+report.total+' positions exactes'+
@@ -1456,9 +1481,9 @@ function drawStats() {
   button.addEventListener('click',()=>{
    const index=[...list.children].indexOf(entry);
    selectedReport=selected===report?null:report;
-   drawStats();root.querySelectorAll('button')[index]?.focus();
+   drawStats();root.querySelectorAll('li > button:first-child')[index]?.focus();
   });
-  entry.append(button);list.append(entry);
+  entry.append(button,deletion('Supprimer','session',report));list.append(entry);
  }
  root.append(list);
 }
@@ -1528,16 +1553,15 @@ get('pgn').addEventListener('change',async event=>{
  const file=event.target.files[0];
  if (!file) return;
  const player=saved;
- const side=get('game-side').value;
  get('pgn').disabled=true;
  get('profile-status').textContent='Lecture du PGN…';
  try {
-  const stats=await addPGN(file,player,side,undefined,get('pgn-identity').value.trim()||player.name);
+  const stats=await addPGN(file,player,get('pgn-identity').value);
   if(stats.added) player.useBank=true;
   if (player===saved) { refreshProfiles(); start(mode); }
   if(persist() && player===saved) get('profile-status').textContent=stats.read+' parties rejouées · '+stats.audited+' analysées pour ton côté · '+stats.added+' positions ajoutées · '+stats.skipped+' parties ignorées.'+
    (stats.remaining ? ' Limite de 250 parties par import.' : '')+(stats.audited<50?' Diagnostic : importe 50 parties analysées par Lichess, avec évaluations et annotations PGN, et vérifie ton pseudo.':'')+(stats.added ? '' : ' Aucune nouvelle capture à relation unique trouvée.');
- } catch(error) { get('profile-status').textContent='Import PGN impossible. Vérifie la connexion et le fichier. '+error.message; }
+ } catch(error) { get('profile-status').textContent='Import PGN impossible. '+error.message; }
  finally { event.target.value=''; get('pgn').disabled=false; }
 });
 function medalRank(v){
@@ -1560,12 +1584,26 @@ function rewardButton(title,caption,enabled,run,rank){
  if(enabled)button.addEventListener('click',()=>launchReward(run));
  return button;
 }
+const levelHues=[206,166,35,279,12,190,96,330,232,48];
+function heraldry(stage,level,rank){
+ const shapes={6:'M4 5L12 8L20 3L28 8L36 5V19Q36 29 20 38Q4 29 4 19Z',1:'M5 4H35V20Q35 31 20 38Q5 31 5 20Z',4:'M20 2L37 13L32 27L20 38L8 27L3 13Z',2:'M3 5Q12 8 20 3Q28 8 37 5L33 23Q30 32 20 38Q10 32 7 23Z'};
+ const hue=levelHues[level-1],shape=shapes[stage];
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('viewBox','0 0 40 40');svg.setAttribute('aria-hidden','true');
+ const path=(d,fill,stroke)=>{const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d',d);p.setAttribute('fill',fill);if(stroke)p.setAttribute('stroke',stroke);svg.append(p);return p;};
+ path(shape,rank?'hsl('+hue+' 50% 32%)':'#111',rank?'hsl('+hue+' 65% 70%)':'#746f68');
+ if(rank){
+  const inset=path(shape,'hsl('+hue+' 60% '+(38+rank*6)+'%)');inset.setAttribute('transform','translate(5 4) scale(.75)');
+  for(let n=0;n<rank;n++)path('M13 '+(14+n*5)+'l7 3 7 -3v2l-7 3 -7 -3Z','hsl('+hue+' 72% 83%)');
+ }
+ return svg;
+}
 function drawRewards(){
  const root=get('reward-levels');root.replaceChildren();
  const unlocked=Math.max(1,completedLevel());
  const badges=document.createElement('div');badges.className='badge-levels';
  for(let n=1;n<=maxLevel;n++){
-  const button=document.createElement('button');button.className='level-badge';button.type='button';button.textContent=String(n);
+  const button=document.createElement('button');button.className='level-badge';button.type='button';button.textContent=String(n);button.style.setProperty('--flag-hue',String(levelHues[n-1]));
   button.setAttribute('aria-label','Récompenses du niveau '+n);button.setAttribute('aria-pressed',String(n===rewardLevel));
   button.title='Niveau '+n;button.dataset.complete=String(n<=completedLevel());button.onclick=()=>{rewardLevel=n;drawRewards();};badges.append(button);
  }
@@ -1585,7 +1623,7 @@ function drawRewards(){
    const wins=candidates.filter(v=>medalRank(v)===3&&Number.isFinite(v.elapsedMs));
    const record=wins.length?(Math.min(...wins.map(v=>v.elapsedMs))/1000).toLocaleString('fr',{maximumFractionDigits:1})+' s':'';
    const b=document.createElement('button');b.type='button';b.className='reward-cell rank-'+rank;
-   if(rank){const shield=document.createElement('span');shield.className='shield';shield.textContent=['','Ⅰ','Ⅱ','★'][rank];b.append(shield);}
+   b.append(heraldry(st,rewardLevel,rank));
    if(record){const detail=document.createElement('small');detail.textContent=record;b.append(detail);}
    b.setAttribute('aria-label',exerciseNames[st]+', niveau '+rewardLevel+', '+timing.textContent+', '+(['sans médaille','bronze','argent','or'][rank]));
    b.disabled=rewardLevel>unlocked;b.onclick=()=>launchReward(()=>{freeLevel=rewardLevel;get('exercise').value=String(st);get('duration').value=String(ms);start('vision');});
@@ -1652,8 +1690,8 @@ function setup(){
  const [layout,side]=current.fen.split(' '),white=side==='b';
  board=piecesFromFen(layout);king=Object.keys(board).find(s=>board[s]===((white!==opponentKing)?'K':'k'));
  order=[...(white?'87654321':'12345678')].flatMap(r=>[...(white?'abcdefgh':'hgfedcba')].map(f=>f+r));
- el('status').textContent='Cases d’échec · '+(results.length+1)+'/'+queue.length;
- appendTurn(el('status'),side==='w');
+ el('status').textContent='Cases d’échec · '+(results.length+1)+'/'+queue.length+' · Trait aux '+(side==='w'?'blancs':'noirs');
+
  el('board').replaceChildren();
  for(const [i,sq] of order.entries()){
   const b=document.createElement('button'),p=board[sq];b.dataset.square=sq;b.type='button';b.className='sq'+((i+Math.floor(i/8))%2?' dark':'');b.setAttribute('aria-label',sq);
@@ -1731,7 +1769,13 @@ function paint(){
  for(const cell of el('board').children)cell.dataset.light=colors.get(cell.dataset.square)||0;
  const whiteKing=board[king]==='K';
  el('question').hidden=review;
- el('question').textContent=review?'':together()?(phase==='king'?'♔ ♚ Depuis les deux rois, trace les lignes menant à un échec.':'♔ ♚ Relie les pièces des deux camps à leurs cases d’échec.'):phase==='king'?campIcon(whiteKing)+' Depuis le roi '+campName(whiteKing)+', trace les lignes menant à un échec.':campIcon(!whiteKing)+' Relie les pièces '+(whiteKing?'noires':'blanches')+' à leurs cases d’échec.';
+ if(!review){
+  const words=together()?(phase==='king'?'Depuis les deux rois, trace les lignes menant à un échec.':'Relie les pièces des deux camps à leurs cases d’échec.'):phase==='king'?'Depuis le roi '+campName(whiteKing)+', trace les lignes menant à un échec.':'Relie les pièces '+(whiteKing?'noires':'blanches')+' à leurs cases d’échec.';
+  const camps=together()?[true,false]:[phase==='king'?whiteKing:!whiteKing];
+  el('question').replaceChildren(...camps.map(white=>{
+   const icon=document.createElement('img');icon.className='prompt-king';icon.alt=white?'Roi blanc':'Roi noir';icon.src=pieceSources(white?'wK':'bK')[0];return icon;
+  }),words);
+ }
  const feedback=el('feedback');
  if(feedback.dataset.message!==message||feedback.textContent!==message.split('\n').join('')){
   feedback.dataset.message=message;feedback.replaceChildren();
