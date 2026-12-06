@@ -171,7 +171,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
  .level-badge[aria-pressed=true]::before,.level-badge[data-complete=true]::before{background:hsl(var(--flag-hue) 55% 36%)}
  .level-badge[aria-pressed=true]{text-decoration:underline;text-underline-offset:2px}.history-controls{display:flex;flex-wrap:wrap;gap:6px}.assessment-history li{display:flex;align-items:center;gap:5px}.assessment-history li>button:first-child{flex:1}
  .prompt-king{background:none;border:0;border-radius:0;margin:0 .12em;height:1.28em;width:1.28em;vertical-align:-.22em}
-.badge-levels .level-badge{background:#746f68}.badge-levels .level-badge::before{inset:1px}.badge-levels .level-badge:disabled{opacity:1}.badge-levels .level-badge:disabled::before{background:#111}.ornaments{display:block;font-size:.57rem;line-height:1}.reward-grid thead th span{white-space:nowrap}.history-controls{margin-block:12px}.assessment-history li{margin-block:6px}.history-x{width:30px;height:30px;flex:none;padding:0;line-height:1}.progress-controls{align-items:center}
+.badge-levels .level-badge{background:#747474}.badge-levels .level-badge::before{inset:1px}.badge-levels .level-badge:disabled{opacity:1}.badge-levels .level-badge:disabled::before{background:#111}.ornaments{display:block;font-size:.57rem;line-height:1}.reward-grid thead th span{white-space:nowrap}.history-controls{margin-block:12px}.assessment-history li{margin-block:6px}.history-x{width:30px;height:30px;flex:none;padding:0;line-height:1}.progress-controls{align-items:center}
  .assessment-history li>.history-x,#cycle-delete .history-x{width:30px;min-width:30px;height:30px;flex:0 0 30px;padding:0;text-align:center}.progress-controls label:has(#cycle){display:flex;align-items:center;gap:6px}.history-controls{margin-top:12px}.reward-grid thead th{overflow-wrap:normal}
  #account [hidden]{display:none!important}#login-form{display:grid;gap:8px}#cycle-delete:empty,.history-controls:empty{display:none}
 #path-map li{display:block;align-content:center;padding:3px 6px;line-height:1.15}
@@ -180,6 +180,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .badge-levels{width:100%;box-sizing:border-box;justify-items:center;align-items:start}
 .badge-levels .level-badge{box-sizing:border-box;width:100%;max-width:34px;min-height:0;height:auto;aspect-ratio:3/4;padding:1px 0 4px;line-height:1}
 .gallery-grid td{text-align:center}.gallery-grid td svg{width:32%;max-width:29px;vertical-align:middle}.gallery-grid th.badge-levels{display:table-cell}.gallery-grid .level-badge{display:inline-grid;place-items:center}.gallery-grid .level-badge[data-complete=false]::before{background:#111}.gallery-grid th{white-space:pre-line}
+.badge-levels .level-badge[data-complete=false]{background:#747474}.badge-levels .level-badge[data-complete=false]::before{background:#111}
 </style>
 
 <dialog id="account" aria-labelledby="account-title">
@@ -1647,7 +1648,7 @@ function heraldry(stage,level,rank){
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
  svg.setAttribute('viewBox','0 0 40 40');svg.setAttribute('aria-hidden','true');
  const path=(d,fill,stroke)=>{const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d',d);p.setAttribute('fill',fill);if(stroke)p.setAttribute('stroke',stroke);svg.append(p);return p;};
- path(shape,rank?'hsl('+hue+' 50% 32%)':'#111',rank?'hsl('+hue+' 65% 70%)':'#746f68');
+ path(shape,rank?'hsl('+hue+' 50% 32%)':'#111',rank?'hsl('+hue+' 65% 70%)':'#747474');
  if(rank){
   const inset=path(shape,'hsl('+hue+' 60% '+(38+rank*6)+'%)');inset.setAttribute('transform','translate(5 4) scale(.75)');
   for(let n=0;n<rank;n++)path('M13 '+(14+n*5)+'l7 3 7 -3v2l-7 3 -7 -3Z','hsl('+hue+' 72% 83%)');
