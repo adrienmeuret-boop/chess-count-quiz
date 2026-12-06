@@ -162,16 +162,17 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .level-status{display:flex;gap:.5rem;align-items:center;margin-bottom:6px}.level-status #status{margin:0;min-width:0}.level-status select{width:auto;padding:3px 5px;font-size:.85rem}
 #path-map{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr}#path-map li{white-space:normal;display:grid;align-content:center}
 .badge-levels{grid-template-columns:repeat(10,minmax(0,1fr));gap:3px}
-.level-badge{padding:6px 0;min-width:0;text-align:center;clip-path:polygon(0 0,100% 0,100% 78%,50% 100%,0 78%)}.level-badge[data-complete=true]{border-bottom:3px solid #daa54e}.level-badge[aria-pressed=true]{background:#90693f;color:white}
+.level-badge{padding:6px 0;min-width:0;text-align:center}
 .reward-grid{table-layout:fixed}.reward-grid td{min-width:0}.reward-grid thead th,.reward-grid thead th:nth-child(2){white-space:pre-line;line-height:1.1}.reward-grid .reward-cell{width:100%;height:36px;min-height:0;padding:1px 2px;display:flex;align-items:center;justify-content:center;gap:2px}.reward-grid .shield{height:18px;width:17px;font-size:11px}.reward-grid th:first-child{width:13%}
  .prompt-king{height:1.55em;width:1.55em;vertical-align:middle;margin-right:.22em;background:#bdb2a4;border-radius:4px}
  .reward-grid .reward-cell,.reward-grid .reward-cell:hover{background:transparent;border:0;box-shadow:none;color:inherit}.reward-grid .reward-cell svg{height:32px;width:32px;flex-shrink:0}.reward-grid .reward-cell:disabled{opacity:.72}
- .badge-levels .level-badge{isolation:isolate;position:relative;background:#fff;color:white;border:0;min-height:34px;clip-path:polygon(0 0,100% 0,100% 76%,50% 100%,0 76%);}
- .level-badge::before{content:'';position:absolute;inset:1.5px;clip-path:inherit;background:hsl(var(--flag-hue) 27% 22%);z-index:-1}
- .level-badge[aria-pressed=true]::before,.level-badge[data-complete=true]::before{background:hsl(var(--flag-hue) 55% 36%)}
+ .badge-levels .level-badge{isolation:isolate;position:relative;background:transparent;color:white;border:0;min-height:34px}
+ .level-badge .flag-outline{position:absolute;inset:1px;width:calc(100% - 2px);height:calc(100% - 2px);overflow:visible;pointer-events:none;z-index:-1}
+ .flag-outline polygon{fill:#111;stroke:#747474;stroke-width:1.5px;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+ .level-badge[data-complete=true] .flag-outline polygon{fill:hsl(var(--flag-hue) 55% 36%)}
  .level-badge[aria-pressed=true]{text-decoration:underline;text-underline-offset:2px}.history-controls{display:flex;flex-wrap:wrap;gap:6px}.assessment-history li{display:flex;align-items:center;gap:5px}.assessment-history li>button:first-child{flex:1}
  .prompt-king{background:none;border:0;border-radius:0;margin:0 .12em;height:1.28em;width:1.28em;vertical-align:-.22em}
-.badge-levels .level-badge{background:#747474}.badge-levels .level-badge::before{inset:1px}.badge-levels .level-badge:disabled{opacity:1}.badge-levels .level-badge:disabled::before{background:#111}.ornaments{display:block;font-size:.57rem;line-height:1}.reward-grid thead th span{white-space:nowrap}.history-controls{margin-block:12px}.assessment-history li{margin-block:6px}.history-x{width:30px;height:30px;flex:none;padding:0;line-height:1}.progress-controls{align-items:center}
+.badge-levels .level-badge:disabled{opacity:1}.ornaments{display:block;font-size:.57rem;line-height:1}.reward-grid thead th span{white-space:nowrap}.history-controls{margin-block:12px}.assessment-history li{margin-block:6px}.history-x{width:30px;height:30px;flex:none;padding:0;line-height:1}.progress-controls{align-items:center}
  .assessment-history li>.history-x,#cycle-delete .history-x{width:30px;min-width:30px;height:30px;flex:0 0 30px;padding:0;text-align:center}.progress-controls label:has(#cycle){display:flex;align-items:center;gap:6px}.history-controls{margin-top:12px}.reward-grid thead th{overflow-wrap:normal}
  #account [hidden]{display:none!important}#login-form{display:grid;gap:8px}#cycle-delete:empty,.history-controls:empty{display:none}
 #path-map li{display:block;align-content:center;padding:3px 6px;line-height:1.15}
@@ -179,8 +180,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .prompt-king{height:1em;width:1em;vertical-align:-.13em}
 .badge-levels{width:100%;box-sizing:border-box;justify-items:center;align-items:start}
 .badge-levels .level-badge{box-sizing:border-box;width:100%;max-width:34px;min-height:0;height:auto;aspect-ratio:3/4;padding:1px 0 4px;line-height:1}
-.gallery-grid td{text-align:center}.gallery-grid td svg{width:32%;max-width:29px;vertical-align:middle}.gallery-grid th.badge-levels{display:table-cell}.gallery-grid .level-badge{display:inline-grid;place-items:center}.gallery-grid .level-badge[data-complete=false]::before{background:#111}.gallery-grid th{white-space:pre-line}
-.badge-levels .level-badge[data-complete=false]{background:#747474}.badge-levels .level-badge[data-complete=false]::before{background:#111}
+.gallery-grid td{text-align:center}.gallery-grid td svg{width:32%;max-width:29px;vertical-align:middle}.gallery-grid th.badge-levels{display:table-cell}.gallery-grid .level-badge{display:inline-grid;place-items:center}.gallery-grid th{white-space:pre-line}
 @media(min-width:761px){#reward-levels>.badge-levels{max-width:327px;margin-inline:auto}}
 </style>
 
@@ -1643,6 +1643,18 @@ const flagHems = [
  "100% 75%,87% 68%,78% 92%,63% 70%,50% 99%,37% 70%,22% 92%,13% 68%,0 75%",
  "100% 99%,84% 78%,84% 62%,67% 82%,50% 99%,33% 82%,16% 62%,16% 78%,0 99%"
 ];
+function drawFlag(flag,level){
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('class','flag-outline');
+ svg.setAttribute('aria-hidden','true');
+ svg.setAttribute('viewBox','0 0 100 100');
+ svg.setAttribute('preserveAspectRatio','none');
+ const shape=document.createElementNS(svg.namespaceURI,'polygon');
+ const hem=level?flagHems[level-1]:'100% 76%,50% 100%,0 76%';
+ shape.setAttribute('points','0 0,100 0,'+hem.replaceAll('%',''));
+ svg.append(shape);
+ flag.append(svg);
+}
 function heraldry(stage,level,rank){
  const shapes={6:'M4 5L12 8L20 3L28 8L36 5V19Q36 29 20 38Q4 29 4 19Z',1:'M5 4H35V20Q35 31 20 38Q5 31 5 20Z',4:'M20 2L37 13L32 27L20 38L8 27L3 13Z',2:'M3 5Q12 8 20 3Q28 8 37 5L33 23Q30 32 20 38Q10 32 7 23Z'};
  const hue=levelHues[level-1],shape=shapes[stage];
@@ -1665,7 +1677,7 @@ function drawRewards(){
   button.setAttribute('aria-label','Récompenses du niveau '+n);button.setAttribute('aria-pressed',String(n===rewardLevel));
   const earned=n<=completedLevel();button.disabled=!earned;
   button.textContent=earned?String(n):'';button.title='Niveau '+n+(earned?'':' · à valider');
-  if(earned)button.style.clipPath='polygon(0 0,100% 0,'+flagHems[n-1]+')';
+  drawFlag(button,earned?n:0);
   button.dataset.complete=String(n<=completedLevel());button.onclick=()=>{rewardLevel=n;drawRewards();};badges.append(button);
  }
  root.append(badges);
@@ -1953,7 +1965,8 @@ function showRewardGallery(){
   cell.scope='row';cell.className='badge-levels';
   flag.className='level-badge';flag.dataset.complete=String(level>0);
   flag.setAttribute('aria-label',level?'Niveau '+level:'Verrouillé');
-  if(level){flag.textContent=level;flag.style.setProperty('--flag-hue',levelHues[level-1]);flag.style.clipPath='polygon(0 0,100% 0,'+flagHems[level-1]+')';}
+  if(level){flag.textContent=level;flag.style.setProperty('--flag-hue',levelHues[level-1]);}
+  drawFlag(flag,level);
   cell.append(flag);row.append(cell);
   for(const stage of pathOrder){
    const group=row.insertCell();
