@@ -1628,6 +1628,18 @@ function rewardButton(title,caption,enabled,run,rank){
  return button;
 }
 const levelHues=[206,166,35,279,12,190,96,330,232,48];
+const flagHems = [
+ "100% 83%,0 83%",
+ "100% 71%,0 96%",
+ "100% 63%,50% 99%,0 63%",
+ "100% 98%,50% 71%,0 98%",
+ "100% 69%,75% 69%,50% 99%,25% 69%,0 69%",
+ "100% 88%,75% 68%,50% 98%,25% 68%,0 88%",
+ "100% 69%,83% 86%,67% 71%,50% 99%,33% 71%,17% 86%,0 69%",
+ "100% 98%,83% 65%,67% 78%,50% 62%,33% 78%,17% 65%,0 98%",
+ "100% 75%,87% 68%,78% 92%,63% 70%,50% 99%,37% 70%,22% 92%,13% 68%,0 75%",
+ "100% 99%,84% 78%,84% 62%,67% 82%,50% 99%,33% 82%,16% 62%,16% 78%,0 99%"
+];
 function heraldry(stage,level,rank){
  const shapes={6:'M4 5L12 8L20 3L28 8L36 5V19Q36 29 20 38Q4 29 4 19Z',1:'M5 4H35V20Q35 31 20 38Q5 31 5 20Z',4:'M20 2L37 13L32 27L20 38L8 27L3 13Z',2:'M3 5Q12 8 20 3Q28 8 37 5L33 23Q30 32 20 38Q10 32 7 23Z'};
  const hue=levelHues[level-1],shape=shapes[stage];
@@ -1650,7 +1662,7 @@ function drawRewards(){
   button.setAttribute('aria-label','Récompenses du niveau '+n);button.setAttribute('aria-pressed',String(n===rewardLevel));
   const earned=n<=completedLevel();button.disabled=!earned;
   button.textContent=earned?String(n):'';button.title='Niveau '+n+(earned?'':' · à valider');
-  if(earned){const ornaments=document.createElement('small');ornaments.className='ornaments';ornaments.textContent=['·','··','◇','◇·','◇◇','✧','✧·','✧◇','✧◇✧','✧♛✧'][n-1];button.append(ornaments);}
+  if(earned)button.style.clipPath='polygon(0 0,100% 0,'+flagHems[n-1]+')';
   button.dataset.complete=String(n<=completedLevel());button.onclick=()=>{rewardLevel=n;drawRewards();};badges.append(button);
  }
  root.append(badges);
