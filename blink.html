@@ -152,7 +152,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 #rewards{width:min(860px,calc(100% - 16px))}.shield{position:relative}.galons{position:absolute;left:0;right:0;bottom:5px;display:flex;justify-content:center;gap:1px}.galons i{width:3px;height:3px;background:#29231b;border-radius:50%}.badge-levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:5px}.reward-cell{width:100%;display:grid;justify-items:center;gap:2px;padding:5px;font-size:.84rem}.shield{background:#46423e;color:#d5d0c9;clip-path:polygon(0 0,100% 0,94% 65%,50% 100%,6% 65%);width:24px;height:26px;text-align:center;font-weight:800}.rank-1 .shield{background:#ae754d;color:#261c17}.rank-2 .shield{background:#c1c9d1;color:#24303a}.rank-3 .shield{background:#e8b954;color:#453212}.reward-cell small{font-size:.72rem}.reward-scroll{overflow:auto}.reward-grid{width:100%;border-spacing:3px;font-size:.82rem}.reward-grid th{font-size:.78rem}.reward-grid thead th{text-align:center;vertical-align:middle}.reward-grid td{min-width:60px}
 .edition{font:600 .73rem system-ui;color:#d2ac82;vertical-align:middle}
 #board.king-board{touch-action:none;user-select:none}
-.king-board .check-count{position:absolute;z-index:1;top:3px;right:3px;min-width:1.35em;padding:.16em .28em;box-sizing:border-box;border-radius:999px;background:#282335;color:#fff4e7;font:700 clamp(9px,1.65vw,13px)/1 system-ui;text-align:center;pointer-events:none}#board.king-mask .piece{visibility:hidden}
+.sq .check-count{position:absolute;z-index:1;top:3px;right:3px;min-width:1.35em;padding:.16em .28em;box-sizing:border-box;border-radius:999px;background:#282335;color:#fff4e7;font:700 clamp(9px,1.65vw,13px)/1 system-ui;text-align:center;pointer-events:none}#board.king-mask .piece{visibility:hidden}
 .sq[data-light]:not([data-light="0"]){border:0;border-radius:0;box-shadow:inset 0 0 0 2px #f0d9b5}
 .sq.dark[data-light]:not([data-light="0"]){box-shadow:inset 0 0 0 2px #b58863}
 .sq[data-light="1"]{background-color:#ffbe70}.sq.dark[data-light="1"]{background-color:#d78d42}
@@ -1049,6 +1049,11 @@ function drawBoard() {
  const reviewing=phase==='review'&&reviewAnswer;
  const falseLinks=reviewing?reviewAnswer.linkCheck.false.map(key=>({from:key.slice(0,2),to:key.slice(2,4),falsePick:true})):[];
  const falseSquares=new Set(reviewing?[...reviewAnswer.false,...falseLinks.map(link=>link.from)]:[]);
+ const targetCounts=new Map();
+ if(stage===4&&(phase==='answer'||reviewing)){
+  const targets=reviewing?task.links.map(link=>link.to):markedTargets;
+  for(const square of targets)targetCounts.set(square,(targetCounts.get(square)??0)+1);
+ }
  get('board').replaceChildren(...order.map((square, index) => {
   const button = document.createElement('button');
   button.className = 'sq' + ((index + Math.floor(index/8)) % 2 ? ' dark' : '');
@@ -1067,7 +1072,7 @@ function drawBoard() {
   }
   const piece = data[square];
   button.setAttribute('aria-label', square + (piece ? ' ' + names[' pnbrqk'.indexOf(piece.toLowerCase())] +
-   (piece === piece.toUpperCase() ? ' blanc' : ' noir') : ''));
+   (piece === piece.toUpperCase() ? ' blanc' : ' noir') : '') + ((targetCounts.get(square)??0)>1?' · '+targetCounts.get(square)+' attaques':''));
   if (piece) {
    const icon = document.createElement('img');
    icon.alt = '';
@@ -1088,11 +1093,19 @@ function drawBoard() {
    coord.setAttribute('aria-hidden','true');
    button.append(coord);
   }
+  const targetCount=targetCounts.get(square)??0;
+  if(targetCount>1){
+   const badge=document.createElement('span');badge.className='check-count';
+   badge.textContent=String(targetCount);badge.setAttribute('aria-hidden','true');button.append(badge);
+  }
   button.addEventListener('click', () => {
    if(square===focus)return;
    if(stage===4){
     const board=piecesFromFen(current.fen);
-    if(board[square])toggleSquare((bothCamps(4)?targetRole:isFriendlyPiece(board[square]))?markedTargets:picked,square);
+    if(board[square]){
+     if(bothCamps(4)?targetRole:isFriendlyPiece(board[square]))markedTargets.push(square);
+     else toggleSquare(picked,square);
+    }
    }else picked=picked.includes(square)?picked.filter(s=>s!==square):[...picked,square];
    drawBoard();
    get('board').children[index].focus();
@@ -1101,7 +1114,7 @@ function drawBoard() {
  }));
  const selecting=phase==='answer'||phase==='links';
  const count=get('selection-count');
- get('clear').hidden=true;
+ get('clear').hidden=!(selecting&&stage===4&&(picked.length||markedTargets.length));
  count.textContent=selecting&&picked.length?picked.length+' '+(picked.length===1?'case sélectionnée':'cases sélectionnées'):'';
  get('link-roles').hidden=!(selecting&&stage===4&&bothCamps(4));
  get('target-role').setAttribute('aria-pressed',String(targetRole));get('source-role').setAttribute('aria-pressed',String(!targetRole));
@@ -1216,7 +1229,7 @@ function render() {
  get('none').hidden=true;
  get('action').textContent={ready:'Afficher',flash:'Observe',answer:picked.length?'Valider':'Aucune réponse','links-ready':'Vérifier attaquants/défenseurs',links:picked.length?'Valider les liens':'Aucune réponse',review:'Suivant',done:mode==='train'?'Continuer le parcours':'Nouvelle série'}[phase];
  get('play-step').textContent=answer?
-  (stage===4||stage===1?'':stage===5?'Marque les cases vides. Chaque ligne s’arrête au premier obstacle.':''):'';
+  (stage===4?'Clique une fois par attaque sur chaque cible.':stage===1?'':stage===5?'Marque les cases vides. Chaque ligne s’arrête au premier obstacle.':''):'';
  if(stage!==2||phase==='links')colorRelationWords(get('question'));
  insertCampIcons(get('question'));colorRelationWords(get('play-step'));
  get('action').hidden=phase==='done'&&((mode==='test'&&!results.length)||(finishedPath&&!flashChallenge&&pathLevel.level===maxLevel));
@@ -1264,7 +1277,7 @@ function render() {
    if(exposed.length){const row=document.createElement('div');row.textContent='Attaquées sans défense directe : '+exposed.join(', ');feedback.append(row);}
   }
   if(stage===4){
-   for(const [label,check] of [['Attaquants',reviewAnswer.sources],['Cibles',reviewAnswer.targets]])addResult(label,check.correct.length+'/'+(check.correct.length+check.missed.length),!check.missed.length);
+   for(const [label,check] of [['Attaquants',reviewAnswer.sources],['Attaques sur les cibles',reviewAnswer.targets]])addResult(label,check.correct.length+'/'+(check.correct.length+check.missed.length),!check.missed.length);
   }else if(task.links.length){
    for(const [label,value] of [['Attaques',attack],['Protections',defence]]){
     const [correct,possible]=value.split('/');
@@ -1319,14 +1332,23 @@ function render() {
  }
 }
 
+function countOccurrences(squares){
+ const counts=new Map();
+ return squares.map(square=>{
+  const count=(counts.get(square)??0)+1;
+  counts.set(square,count);
+  return square+':'+count;
+ });
+}
 function finishMarkedPieces(skip){
  const sources=evaluateSet([...new Set(task.links.map(l=>l.from))],picked);
- const targets=evaluateSet([...new Set(task.links.map(l=>l.to))],markedTargets);
+ const targetHits=evaluateSet(countOccurrences(task.links.map(link=>link.to)),countOccurrences(markedTargets));
+ const targets=Object.fromEntries(Object.entries(targetHits).map(([key,entries])=>[key,entries.map(entry=>entry.slice(0,2))]));
  const found=sources.correct.length+targets.correct.length,expected=found+sources.missed.length+targets.missed.length;
  const falseCount=sources.false.length+targets.false.length,ok=!skip&&found===expected&&!falseCount;
  const board=piecesFromFen(current.fen),axes=[];
  for(const [check,axis] of [[sources,'piece'],[targets,'target']]){
-  for(const sq of [...check.correct,...check.missed])axes.push({values:{[axis]:names[' pnbrqk'.indexOf(board[sq].toLowerCase())],...(axis==='piece'?{relative:relativeCamp(board[sq],playerIsWhite()),complexity:exerciseAxes(current,[sq,sq]).complexity}:{}),color:board[sq]===board[sq].toUpperCase()?'Blancs':'Noirs'},ok:check.correct.includes(sq)});
+  for(const [sq,hit] of [...check.correct.map(sq=>[sq,true]),...check.missed.map(sq=>[sq,false])])axes.push({values:{[axis]:names[' pnbrqk'.indexOf(board[sq].toLowerCase())],...(axis==='piece'?{relative:relativeCamp(board[sq],playerIsWhite()),complexity:exerciseAxes(current,[sq,sq]).complexity}:{}),color:board[sq]===board[sq].toUpperCase()?'Blancs':'Noirs'},ok:hit});
  }
  reviewAnswer={ok,found,expected,falseCount,sources,targets,correct:[...sources.correct,...targets.correct],missed:[...sources.missed,...targets.missed],false:[...sources.false,...targets.false],linkCheck:{missed:[],false:[]}};
  results.push({probe:!!current.probe,ok,found:found+Number(!expected&&ok),expected:Math.max(1,expected),falseCount,axes,emptyResponse:!expected||!picked.length&&!markedTargets.length,ms:performance.now()-started});
@@ -1635,7 +1657,7 @@ get('action').addEventListener('click',()=>{
  if(!get('action').disabled&&!get('action').hidden)get('action').focus();
 });
 for(const [id,target] of [['source-role',false],['target-role',true]])get(id).addEventListener('click',()=>{targetRole=target;drawBoard();});
-get('clear').addEventListener('click',()=>{picked=[];render();});
+get('clear').addEventListener('click',()=>{picked=[];if(stage===4)markedTargets=[];render();});
 get('skip').addEventListener('click',()=>finishAnswer(true));
 get('exercise').addEventListener('change',()=>start('vision'));
 get('play-level').addEventListener('change',()=>{const n=Number(get('play-level').value);if(mode==='train')choosePathLevel(n);else{freeLevel=n;start('vision');}});
