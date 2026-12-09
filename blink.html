@@ -1110,6 +1110,16 @@ function drawBoard() {
    drawBoard();
    get('board').children[index].focus();
   });
+  if(stage===4&&phase==='answer'&&targetCounts.has(square)){
+   button.addEventListener('contextmenu',event=>{
+    event.preventDefault();
+    const last=markedTargets.lastIndexOf(square);
+    if(last<0)return;
+    markedTargets.splice(last,1);
+    drawBoard();
+    get('board').children[index].focus();
+   });
+  }
   return button;
  }));
  const selecting=phase==='answer'||phase==='links';
