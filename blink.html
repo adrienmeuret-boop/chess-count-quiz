@@ -151,7 +151,8 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .rewards-levels{display:grid;gap:6px;padding-inline-start:1.4rem}
 #rewards{width:min(860px,calc(100% - 16px))}.shield{position:relative}.galons{position:absolute;left:0;right:0;bottom:5px;display:flex;justify-content:center;gap:1px}.galons i{width:3px;height:3px;background:#29231b;border-radius:50%}.badge-levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:5px}.reward-cell{width:100%;display:grid;justify-items:center;gap:2px;padding:5px;font-size:.84rem}.shield{background:#46423e;color:#d5d0c9;clip-path:polygon(0 0,100% 0,94% 65%,50% 100%,6% 65%);width:24px;height:26px;text-align:center;font-weight:800}.rank-1 .shield{background:#ae754d;color:#261c17}.rank-2 .shield{background:#c1c9d1;color:#24303a}.rank-3 .shield{background:#e8b954;color:#453212}.reward-cell small{font-size:.72rem}.reward-scroll{overflow:auto}.reward-grid{width:100%;border-spacing:3px;font-size:.82rem}.reward-grid th{font-size:.78rem}.reward-grid thead th{text-align:center;vertical-align:middle}.reward-grid td{min-width:60px}
 .edition{font:600 .73rem system-ui;color:#d2ac82;vertical-align:middle}
-#board.king-board{touch-action:none;user-select:none}#board.king-mask .piece{visibility:hidden}
+#board.king-board{touch-action:none;user-select:none}
+.king-board .check-count{position:absolute;z-index:1;top:3px;right:3px;min-width:1.35em;padding:.16em .28em;box-sizing:border-box;border-radius:999px;background:#282335;color:#fff4e7;font:700 clamp(9px,1.65vw,13px)/1 system-ui;text-align:center;pointer-events:none}#board.king-mask .piece{visibility:hidden}
 .sq[data-light]:not([data-light="0"]){border:0;border-radius:0;box-shadow:inset 0 0 0 2px #f0d9b5}
 .sq.dark[data-light]:not([data-light="0"]){box-shadow:inset 0 0 0 2px #b58863}
 .sq[data-light="1"]{background-color:#ffbe70}.sq.dark[data-light="1"]{background-color:#d78d42}
@@ -1275,11 +1276,14 @@ function render() {
  }else if(phase==='done'&&finishedPath&&!flashChallenge){
   const path=pathState(saved);
   const recentStages=completedPathRuns(saved.visits).at(-1);
-  if(recentStages?.at(-1)?.completedLevel===path.level)feedback.append(accuracySummary(recentStages));
-  feedback.append(path.trackedStages===4?'Bilan du niveau · 4/4 étapes · liens manqués/observés':'Relations repérées par type de pièce · étapes enregistrées depuis la mise à jour');
-  for(const name of names.slice(1)){
-   const row=path.pieceTotals[name];
-   addResult(name[0].toUpperCase()+name.slice(1),row?.total?Math.round(100*row.correct/row.total)+' % · '+(row.total-row.correct)+'/'+row.total:'Aucun exemple',!row||row.correct===row.total);
+  if(recentStages?.at(-1)?.completedLevel===path.level){
+   feedback.append(accuracySummary(recentStages));
+   for(const name of names.slice(1)){
+    const rows=recentStages.flatMap(visit=>visit.scoreVersion===2&&visit.axes?.['piece|'+name]?[visit.axes['piece|'+name]]:[]);
+    const correct=rows.reduce((sum,row)=>sum+row.correct,0);
+    const total=rows.reduce((sum,row)=>sum+row.total,0);
+    addResult(name[0].toUpperCase()+name.slice(1),total?Math.round(100*correct/total)+' % · '+(total-correct)+'/'+total:'Aucun exemple',correct===total);
+   }
   }
  }else if(phase==='done'&&results.length){
   const total=key=>results.reduce((sum,item)=>sum+item[key],0);
@@ -1386,9 +1390,10 @@ function finishAnswer(skip=false) {
  if(mode==='test')next();
  else{if(!ok||stage===2)picked=[];phase='review';render();}
 }
-function recordResult(){
- if(mode==='train'||mode==='vision')saved.seen[current.fen]=(saved.seen[current.fen]??0)+1;
- if(results.length===queue.length){
+function recordResult(restarted=false){
+ if(!restarted&&(mode==='train'||mode==='vision'))saved.seen[current.fen]=(saved.seen[current.fen]??0)+1;
+ const finished=results.length===queue.length;
+ if(finished||restarted){
   const accurate=results.filter(item=>item.ok).map(item=>item.ms).sort((a,b)=>a-b);
   const n=accurate.length;
   const axes={};
@@ -1404,16 +1409,21 @@ function recordResult(){
   saved.visits.push({device:inputDevices.size===1?[...inputDevices][0]:inputDevices.size?'mixed':'unknown',probe:results.find(r=>r.probe)?.ok,scoreVersion:2,flashPassed:flashObjectives?pathResult.passed:undefined,mode,stage,elapsedMs:sum('ms'),level:sessionLevel,exposure:seriesExposure,axes,found,expected,falseCount,emptyResponses:emptyResponses(results),correct:n,total:results.length,date:new Date().toISOString(),
    ms:n?(accurate[Math.floor((n-1)/2)]+accurate[Math.floor(n/2)])/2:null});
   if(mode==='train'&&!flashChallenge){
-   const total=results.length;
-   const objectives=stageObjectives(n,total,found,expected,falseCount);
-   const before=pathState(saved);
-   const passed=progressPath(saved,objectives,axes);
    const visit=saved.visits.at(-1);
-   visit.stagePassed=passed;visit.pathStart=before.startedOn;
    const path=pathState(saved);
-   if(passed&&!before.completedStages.length){path.startedOn=visit.date;saved.path=path;visit.pathStart=visit.date;}
-   if(passed&&path.complete)saved.visits.at(-1).completedLevel=path.level;
-   pathResult={passed,advanced:path.stage!==stage||path.complete,objectives};
+   if(!path.startedOn&&!path.completedStages.length){
+    path.startedOn=visit.date;saved.path=path;
+   }
+   visit.pathStart=path.startedOn;
+   visit.stagePassed=false;
+   if(finished){
+    const objectives=stageObjectives(n,results.length,found,expected,falseCount);
+    const passed=progressPath(saved,objectives,axes);
+    const progress=pathState(saved);
+    visit.stagePassed=passed;
+    if(passed&&progress.complete)visit.completedLevel=progress.level;
+    pathResult={passed,advanced:progress.stage!==stage||progress.complete,objectives};
+   }
   }
   if(mode==='test')(saved.testRuns??={})[seriesExposure]=testRuns(saved,seriesExposure)+1;
  }
@@ -1575,14 +1585,18 @@ function accuracySummary(rows){
 function completedPathRuns(visits){
  const pending=new Map(),runs=[];
  for(const visit of visits){
-  if(!isStatsSession(visit,'train')||visit.mode!=='train'||visit.flashPassed!==undefined||!pathOrder.includes(visit.stage)||!stageObjectivesForHistory(visit))continue;
+  if(!isStatsSession(visit,'train')||visit.mode!=='train'||visit.flashPassed!==undefined||!pathOrder.includes(visit.stage))continue;
   const level=visit.level??1;
-  const run=pending.get(level)??new Map();
-  if(visit.pathStart!==undefined&&run.size&&[...run.values()].some(row=>row.pathStart!==visit.pathStart))run.clear();
-  if(run.has(visit.stage))run.clear();
-  run.set(visit.stage,visit);pending.set(level,run);
+  const passed=stageObjectivesForHistory(visit);
+  let run=pending.get(level);
+  if(!run||run.start!==visit.pathStart||run.passed.has(visit.stage)){
+   run={start:visit.pathStart,attempts:[],passed:new Set()};
+   pending.set(level,run);
+  }
+  run.attempts.push(visit);
+  if(passed)run.passed.add(visit.stage);
   if(visit.completedLevel){
-   if(pathOrder.every(stage=>run.has(stage)))runs.push(pathOrder.map(stage=>run.get(stage)));
+   if(pathOrder.every(stage=>run.passed.has(stage)))runs.push(run.attempts);
    pending.delete(level);
   }
  }
@@ -1775,7 +1789,10 @@ function drawRewards(){
 get('open-rewards').addEventListener('click',()=>{rewardLevel=Math.min(sessionLevel,Math.max(1,completedLevel()));drawRewards();get('rewards').showModal();});
 get('open-account').addEventListener('click',()=>get('account').showModal());
 get('cycle').addEventListener('change',()=>{drawStats();});
-get('restart-stage').addEventListener('click',()=>{start('train');get('action').focus();});
+get('restart-stage').addEventListener('click',()=>{
+ if(mode==='train'&&!flashChallenge&&results.length>0&&results.length<queue.length)recordResult(true);
+ start('train');get('action').focus();
+});
 get('restart-path').addEventListener('click',()=>{
  saved.levelSlots={};
  saved.path=pathState({});
@@ -1892,22 +1909,38 @@ function submitStroke(from,to){
  paint();
 }
 function paint(){
- const moves=checkingMoves();
- const colors=new Map();
+ const colors=new Map(),originsBySquare=new Map();
  function shade(from,to,flag){
   if(opponentKing)flag=3-flag;
   for(const sq of pathSquares(from,to).slice(1))colors.set(sq,(colors.get(sq)||0)|flag);
  }
  function shadeSide(){
   for(const end of (phase==='king'?royal:expectedRays()))shade(king,end,1);
-  for(const move of (review?checkingMoves():picks))shade(move.slice(0,2),move.slice(2),2);
+  for(const move of (review?checkingMoves():picks)){
+   const from=move.slice(0,2),to=move.slice(2,4);
+   shade(from,to,2);
+   const origins=originsBySquare.get(to)??new Set();
+   origins.add(from);originsBySquare.set(to,origins);
+  }
  }
  if(together())eachKing(shadeSide);else shadeSide();
  if(drag&&validStroke(drag.from,drag.over)){
   const royalPreview=phase==='king'&&drag.from===king;
   shade(drag.from,royalPreview?(royalRay(drag.over)||drag.over):drag.over,royalPreview?1:2);
  }
- for(const cell of el('board').children)cell.dataset.light=colors.get(cell.dataset.square)||0;
+ for(const cell of el('board').children){
+  const square=cell.dataset.square,count=originsBySquare.get(square)?.size??0;
+  cell.dataset.light=colors.get(square)||0;
+  const badge=cell.querySelector('.check-count');
+  if(count<2){
+   badge?.remove();cell.setAttribute('aria-label',square);
+  }else{
+   const marker=badge??document.createElement('span');
+   marker.className='check-count';marker.setAttribute('aria-hidden','true');marker.textContent=String(count);
+   if(!badge)cell.append(marker);
+   cell.setAttribute('aria-label',square+' · '+count+' pièces');
+  }
+ }
  const whiteKing=board[king]==='K';
  el('question').hidden=review;
  if(!review){
