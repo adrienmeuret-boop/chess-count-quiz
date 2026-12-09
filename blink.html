@@ -187,6 +187,11 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
  #reward-levels>.reward-grid .reward-cell{height:60px}
  #reward-levels>.reward-grid .reward-cell svg{width:56px;height:56px}
 }
+.stats-summary,.free-stat{background:var(--panel,#242321);border:1px solid var(--line,#45423d);border-radius:8px;padding:10px 12px}
+.stats-summary h3,.free-stat h3{margin:0 0 5px}.free-stat p,.stats-summary p{margin:0}
+.free-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:8px}
+.free-stat footer{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:8px;font-size:.84rem}
+.priority-piece{display:inline-flex;align-items:center;gap:6px}.priority-piece img{width:30px;height:30px;object-fit:contain;flex:none}
 </style>
 
 <dialog id="account" aria-labelledby="account-title">
@@ -278,8 +283,8 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 </div>
 </details>
 <p id="progress-context" class="muted"></p>
-<div id="volume-charts"></div>
 <div id="chart"></div>
+<div id="volume-charts"></div>
   <div id="stats"></div>
 </details>
 </div>
@@ -334,7 +339,7 @@ try {
 } catch {}
 const guest=family.guest??(family.players[0]?.name==='Mon profil'&&!family.players[0].pinHash?structuredClone(family.players[0]):blankProfile('Invité'));family.guest=guest;
 let saved=guest;family.active=-1;
-let selectedReport=null, statsMode='all';
+let statsMode='all';
 let linkTargets, targetRole=false;
 function campName(white){return white?'blanc':'noir';}
 function insertCampIcons(element){
@@ -364,7 +369,6 @@ function refreshProfiles() {
  get('pgn-identity').value=saved===guest?'':saved.name;
  for(const node of document.querySelectorAll('#account .account-group'))if(!node.contains(get('login-form')))node.hidden=saved===guest&&!node.contains(get('archive-cycle'));
  get('cycle').value='';
- selectedReport=null;
  get('cycle-status').textContent='';
  get('bank').value = saved.useBank && saved.bank.length ? 'personal' : 'base';
  drawDiagnostic();
@@ -406,6 +410,7 @@ function cleanProfile(input) {
  player.seen = Object.fromEntries(Object.entries(input.seen ?? {}).slice(0,3000).filter(([fen,n])=>validFen(fen)&&Number.isInteger(n)&&n>=0));
  player.visits = (Array.isArray(input.visits)? input.visits : []).slice(-400).filter(v=>v&&['train','vision','test','assessment'].includes(v.mode)&&
   typeof v.date==='string'&&Number.isInteger(v.correct)&&Number.isInteger(v.total)&&v.total>0);
+ player.retainedRewards=Object.fromEntries(Object.entries(input.retainedRewards??{}).filter(([key,row])=>/^\d+\|\d+\|[1246]$/.test(key)&&[1,2,3].includes(row?.rank)&&(row.record===null||Number.isFinite(row.record)&&row.record>0)));
  player.testOffset = Number.isInteger(input.testOffset) ? Math.max(0,Math.min(testBank.length,input.testOffset)) : 0;
  player.useBank = Boolean(input.useBank && player.bank.length);
  player.probes=Array.isArray(input.probes)?input.probes.filter(validFen):[];
@@ -633,7 +638,7 @@ function pathState(player) {
  const prior=[6,2,1,4];
  const completed=p?.completedStages??(p?.complete?prior:prior.slice(0,Math.max(0,prior.indexOf(currentStage))));
  return p && pathOrder.includes(currentStage) && exposureSteps.includes(p.ms)
-  ? {level,stage:pathOrder.find(st=>!completed.includes(st))??currentStage,completedStages:completed,layout:4,sweepDone:legacySweep||!!p.sweepDone,ms:0,complete:p.complete===true,scoreVersion:2,pieceTotals:p.scoreVersion===2?p.pieceTotals??{}:{},trackedStages:p.scoreVersion===2?p.trackedStages??0:0} : {level:1,stage:6,completedStages:[],layout:4,ms:0,complete:false,pieceTotals:{},trackedStages:0};
+  ? {level,stage:pathOrder.find(st=>!completed.includes(st))??currentStage,completedStages:completed,layout:4,sweepDone:legacySweep||!!p.sweepDone,ms:0,complete:p.complete===true,scoreVersion:2,pieceTotals:p.scoreVersion===2?p.pieceTotals??{}:{},trackedStages:p.scoreVersion===2?p.trackedStages??0:0,startedOn:p.startedOn} : {level:1,stage:6,completedStages:[],layout:4,ms:0,complete:false,pieceTotals:{},trackedStages:0};
 }
 function testRuns(player,ms) {
  const n=player.testRuns?.[ms];
@@ -704,6 +709,7 @@ function flashButton(level,ms) {
  button.addEventListener('click',()=>start('train',{stage:level,ms}));
  return button;
 }
+function responseDuration(ms){return (ms/1000).toLocaleString('fr',{minimumFractionDigits:1,maximumFractionDigits:1})+' s';}
 function durationName(ms) {return ms ? (ms/1000).toLocaleString('fr')+' s' : 'Pièces visibles';}
 
 function advanceLevel(player){
@@ -1265,11 +1271,11 @@ function render() {
    }
   }
   addResult('Signalés à tort',falseCount,falseCount===0,undefined,true);
+  if(!seriesExposure&&results.length)addResult('Temps de réponse',responseDuration(results.at(-1).ms),true);
  }else if(phase==='done'&&finishedPath&&!flashChallenge){
   const path=pathState(saved);
-  const completedRuns=saved.visits.filter(v=>v.mode==='train'&&v.level===path.level&&v.flashPassed===undefined);
-  const recentStages=pathOrder.map(st=>completedRuns.filter(v=>v.stage===st&&stageObjectivesForHistory(v)).at(-1));
-  if(recentStages.every(Boolean)){for(const visit of recentStages)addResult(exerciseNames[visit.stage],visit.correct+'/'+visit.total,true);}
+  const recentStages=completedPathRuns(saved.visits).at(-1);
+  if(recentStages?.at(-1)?.completedLevel===path.level)feedback.append(accuracySummary(recentStages));
   feedback.append(path.trackedStages===4?'Bilan du niveau · 4/4 étapes · liens manqués/observés':'Relations repérées par type de pièce · étapes enregistrées depuis la mise à jour');
   for(const name of names.slice(1)){
    const row=path.pieceTotals[name];
@@ -1290,6 +1296,10 @@ function render() {
   if(empty.total){
    addResult('Aucune réponse',empty.correct+'/'+empty.total,empty.correct===empty.total);
   }
+ }
+ if(phase==='done'&&!seriesExposure&&results.length){
+  const times=results.filter(row=>row.ok).map(row=>row.ms).sort((a,b)=>a-b);
+  if(times.length)addResult('Temps médian · positions réussies',responseDuration((times[Math.floor((times.length-1)/2)]+times[Math.floor(times.length/2)])/2),true);
  }
  drawBoard();
  drawStats();
@@ -1396,8 +1406,12 @@ function recordResult(){
   if(mode==='train'&&!flashChallenge){
    const total=results.length;
    const objectives=stageObjectives(n,total,found,expected,falseCount);
-   const passed=progressPath(saved,objectives,axes);saved.visits.at(-1).stagePassed=passed;
+   const before=pathState(saved);
+   const passed=progressPath(saved,objectives,axes);
+   const visit=saved.visits.at(-1);
+   visit.stagePassed=passed;visit.pathStart=before.startedOn;
    const path=pathState(saved);
+   if(passed&&!before.completedStages.length){path.startedOn=visit.date;saved.path=path;visit.pathStart=visit.date;}
    if(passed&&path.complete)saved.visits.at(-1).completedLevel=path.level;
    pathResult={passed,advanced:path.stage!==stage||path.complete,objectives};
   }
@@ -1437,10 +1451,23 @@ function drawVolumes(visits) {
    row.append(track);group.append(row);
   }
   const records=values.map(value=>({value,...counts[volumeKey(value)]})).filter(row=>row.total>=5&&row.total>row.correct).sort((a,b)=>a.correct/a.total-b.correct/b.total||b.total-a.total);
-  const first=records[0];priorities.push(first?first.value+' · '+missedShare(first.total-first.correct,first.total):'—');grid.append(group);
+  priorities.push(records[0]);grid.append(group);
  }
  root.append(title,grid);const cards=document.createElement('div');cards.className='assessment-cards';
- ['Pièce à travailler','Camp à travailler','Densité à travailler'].forEach((label,i)=>{const card=document.createElement('div'),value=document.createElement('strong');value.textContent=priorities[i];card.append(label,value);cards.append(card);});root.append(cards);
+ ['Pièce à travailler','Camp à travailler','Densité à travailler'].forEach((label,i)=>{
+  const card=document.createElement('div'),value=document.createElement('strong'),priority=priorities[i];
+  value.textContent=priority?priority.value+' · '+missedShare(priority.total-priority.correct,priority.total):'—';
+  if(i===0&&priority){
+   const piece=' PNBRQK'[names.indexOf(priority.value)];
+   const glyph=document.createElement('span');glyph.textContent=pieces[piece];glyph.setAttribute('aria-hidden','true');
+   value.className='priority-piece';value.prepend(glyph);
+   pieceImage(piece).then(src=>{
+    if(!src)return;
+    const image=new Image();image.alt='';image.src=src;glyph.replaceWith(image);
+   });
+  }
+  card.append(label,value);cards.append(card);
+ });root.append(cards);
 }
 function assessmentPriority(reports) {
  const totals=new Map();
@@ -1460,15 +1487,29 @@ function assessmentPriority(reports) {
 }
 function removeHistory(kind,archive,report){
  const list=archive?archive.visits:saved.visits;
- if(kind==='cycle'&&(!archive||!saved.archives.includes(archive))||kind==='session'&&!list.includes(report))return;
- const label=kind==='cycle'?'ce cycle archivé et ses séances':kind==='all'?'toutes les séances de ce profil, y compris les séances archivées':'cette séance';
+ if(kind==='cycle'&&(!archive||!saved.archives.includes(archive))||kind==='free'&&!list.some(v=>v.mode==='vision'&&v.stage===report))return;
+ const label=kind==='cycle'?'ce cycle archivé et ses séances':kind==='all'?'toutes les séances de ce profil, y compris les séances archivées':'l’historique de jeu libre pour « '+exerciseNames[report]+' » dans ce cycle';
  if(!window.confirm('Supprimer définitivement '+label+' ?'))return;
  const previous=JSON.stringify(saved);
  if(kind==='cycle')saved.archives.splice(saved.archives.indexOf(archive),1);
  else if(kind==='all'){saved.visits=[];for(const cycle of saved.archives??[])cycle.visits=[];}
- else list.splice(list.indexOf(report),1);
+ else {
+  const remaining=list.filter(v=>{
+   if(v.mode!=='vision'||v.stage!==report)return true;
+   const rank=medalRank(v);
+   if(rank){
+    const key=[v.level??1,v.exposure,v.stage].join('|');
+    const rewards=saved.retainedRewards??={};
+    const previous=rewards[key]??{rank:0,record:null};
+    const time=rank===3&&v.elapsedMs>0?v.elapsedMs:null;
+    rewards[key]={rank:Math.max(previous.rank,rank),record:time===null?previous.record:Math.min(previous.record??Infinity,time)};
+   }
+   return false;
+  });
+  if(archive)archive.visits=remaining;else saved.visits=remaining;
+ }
  if(!persist()){Object.assign(saved,JSON.parse(previous));return;}
- selectedReport=null;if(kind==='cycle')get('cycle').value='';drawStats();
+ if(kind==='cycle')get('cycle').value='';drawStats();
 }
 function drawStats() {
  const root=get('stats'), cards=get('chart'), cycle=get('cycle');
@@ -1481,61 +1522,80 @@ function drawStats() {
  cycle.value=selectedCycle==='initial'&&saved.baseline?'initial':archives.some(({index})=>String(index)===selectedCycle)?selectedCycle:'';
  get('progress-filters').hidden=!archives.length&&!saved.baseline;get('cycle-delete').replaceChildren();
  if(cycle.value==='initial'){root.replaceChildren();cards.replaceChildren();drawVolumes([{scoreVersion:2,axes:saved.baseline.axes}]);get('progress-context').textContent='PGN · '+saved.baseline.games+' parties · '+saved.baseline.analysed+' analysées · captures adverses non défendues avant le coup.';return;}
- const reports=(cycle.value===''?saved.visits:saved.archives[Number(cycle.value)].visits).filter(visit=>isStatsSession(visit,statsMode));
- const selected=reports.includes(selectedReport)?selectedReport:null;
- const shownReports=selected?[selected]:reports;
- root.replaceChildren();cards.replaceChildren();
- drawVolumes(shownReports);
- get('progress-context').textContent=selected?sessionLabel(selected):reports.length?reports.length+' session'+(reports.length>1?'s terminées':' terminée'):'Aucune session terminée pour ce filtre.';
  const archive=cycle.value===''?null:saved.archives[Number(cycle.value)];
- const controls=document.createElement('div');controls.className='history-controls';
- function deletion(text,kind,report){const b=document.createElement('button');b.type='button';b.textContent=kind==='all'?text:'×';if(kind!=='all'){b.className='history-x';b.title=text;b.setAttribute('aria-label',text);}b.onclick=()=>removeHistory(kind,archive,report);return b;}
- if(archive)get('cycle-delete').append(deletion('Supprimer ce cycle archivé','cycle'));
- if(saved.visits.length||saved.archives?.some(c=>c.visits.length))controls.append(deletion('Supprimer toutes les sessions','all'));
+ const visits=archive?archive.visits:saved.visits;
+ const runs=completedPathRuns(visits);
+ const free=visits.filter(visit=>isStatsSession(visit,'vision')&&pathOrder.includes(visit.stage));
+ const pathReports=statsMode==='vision'?[]:runs.flat();
+ const freeReports=statsMode==='train'?[]:free;
+ root.replaceChildren();cards.replaceChildren();
+ get('progress-context').textContent='';
+ drawVolumes([...pathReports,...freeReports]);
+ if(archive){
+  const remove=document.createElement('button');remove.type='button';remove.textContent='×';
+  remove.className='history-x';remove.title='Supprimer ce cycle archivé';remove.setAttribute('aria-label',remove.title);
+  remove.onclick=()=>removeHistory('cycle',archive);get('cycle-delete').append(remove);
+ }
  if(statsMode!=='vision'){
-  const history=archives.map(({archive,index})=>({index,rows:archive.visits.filter(v=>isStatsSession(v,'train'))})).filter(c=>c.rows.length).slice(-2);
-  if(history.length===2){
-   const h=document.createElement('h3');h.textContent='Progression du parcours · positions exactes';cards.append(h);
-   for(const c of history){const correct=c.rows.reduce((a,v)=>a+v.correct,0),total=c.rows.reduce((a,v)=>a+v.total,0),row=document.createElement('div'),bar=document.createElement('progress');bar.max=total;bar.value=correct;row.append('Cycle '+(c.index+1)+' · '+Math.round(correct/total*100)+' % ',bar);cards.append(row);}
+  const summary=document.createElement('section');summary.className='stats-summary';
+  const title=document.createElement('h3');title.textContent='Parcours · Bilan général';
+  const body=document.createElement('p');
+  body.textContent=runs.length?runs.length+' parcours complets · '+accuracySummary(pathReports):'Aucun parcours complet. Termine les quatre étapes pour obtenir un bilan.';
+  summary.append(title,body);cards.append(summary);
+ }
+ if(statsMode!=='train'){
+  const title=document.createElement('h2');title.textContent='Jeu libre';root.append(title);
+  const blocks=document.createElement('div');blocks.className='free-stats';
+  for(const stage of pathOrder){
+   const rows=free.filter(v=>v.stage===stage);
+   const block=document.createElement('section');block.className='free-stat';
+   const title=document.createElement('h3');title.textContent=exerciseNames[stage];
+   const score=document.createElement('p');score.textContent=rows.length?accuracySummary(rows):'Aucun résultat';
+   const footer=document.createElement('footer'),last=rows.at(-1);
+   const line=document.createElement('span');
+   line.textContent=rows.length+' '+(rows.length===1?'séance':'séances')+(last?' · Dernière séance le '+new Date(last.date).toLocaleDateString('fr'):'');
+   footer.append(line);
+   if(last){
+    const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.className='history-x';
+    remove.title='Supprimer l’historique de '+exerciseNames[stage];remove.setAttribute('aria-label',remove.title);
+    remove.onclick=()=>removeHistory('free',archive,stage);footer.append(remove);
+   }
+   block.append(title,score,footer);blocks.append(block);
+  }
+  root.append(blocks);
+ }
+}
+function accuracySummary(rows){
+ const sum=key=>rows.reduce((total,row)=>total+(Number.isFinite(row[key])?row[key]:0),0);
+ const scored=rows.filter(row=>Number.isFinite(row.found)&&Number.isFinite(row.expected));
+ const found=scored.reduce((total,row)=>total+row.found,0);
+ const expected=scored.reduce((total,row)=>total+row.expected,0);
+ return sum('correct')+'/'+sum('total')+' positions réussies'+(expected?' · '+found+'/'+expected+' éléments trouvés':'');
+}
+function completedPathRuns(visits){
+ const pending=new Map(),runs=[];
+ for(const visit of visits){
+  if(!isStatsSession(visit,'train')||visit.mode!=='train'||visit.flashPassed!==undefined||!pathOrder.includes(visit.stage)||!stageObjectivesForHistory(visit))continue;
+  const level=visit.level??1;
+  const run=pending.get(level)??new Map();
+  if(visit.pathStart!==undefined&&run.size&&[...run.values()].some(row=>row.pathStart!==visit.pathStart))run.clear();
+  if(run.has(visit.stage))run.clear();
+  run.set(visit.stage,visit);pending.set(level,run);
+  if(visit.completedLevel){
+   if(pathOrder.every(stage=>run.has(stage)))runs.push(pathOrder.map(stage=>run.get(stage)));
+   pending.delete(level);
   }
  }
- if(!reports.length){root.append(controls);return;}
- if(statsMode==='vision'){
-  const last=shownReports.at(-1),matches=reports.filter(v=>v.stage===last.stage&&v.exposure===last.exposure&&v.level===last.level&&v.correct===v.total&&!v.falseCount&&v.total===last.total&&v.elapsedMs>0);
-  cards.textContent='Objectif · Série sans erreur'+(matches.length?' · Record comparable : '+(Math.min(...matches.map(v=>v.elapsedMs))/1000).toFixed(1)+' s':'');
- }
- const heading=document.createElement('h2');heading.textContent='Sessions terminées';root.append(heading);
- const list=document.createElement('ul');list.className='assessment-history';
- for(const report of reports.slice().reverse()){
-  const entry=document.createElement('li'), button=document.createElement('button');
-  button.type='button';
-  button.textContent=sessionLabel(report)+' · '+report.correct+'/'+report.total+' positions exactes'+
-   (report.emptyResponses?.total?' · Aucune réponse : '+report.emptyResponses.correct+'/'+report.emptyResponses.total:'');
-  button.setAttribute('aria-pressed',String(report===selected));
-  button.addEventListener('click',()=>{
-   const index=[...list.children].indexOf(entry);
-   selectedReport=selected===report?null:report;
-   drawStats();root.querySelectorAll('li > button:first-child')[index]?.focus();
-  });
-  entry.append(button,deletion('Supprimer cette session','session',report));list.append(entry);
- }
- root.append(list,controls);
+ return runs;
 }
 function isStatsSession(visit, filter='all') {
  if(!visit||!['assessment','train','vision'].includes(visit.mode)||!Number.isInteger(visit.total)||visit.total<=0||!Number.isInteger(visit.correct)||visit.correct<0||visit.correct>visit.total)return false;
  return filter==='all'||(visit.mode==='vision'?'vision':'train')===filter;
 }
-function sessionLabel(report){
- const date=new Date(report.date).toLocaleDateString('fr');
- if(report.mode==='assessment')return date+' · Bilan du parcours';
- const mode=report.mode==='vision'?('Jeu libre'+(report.level?' · Niveau '+report.level:'')):report.level?'Parcours · Niveau '+report.level:'Parcours';
- return [date,mode,exerciseNames[report.stage],report.exposure==null?'':durationName(report.exposure)].filter(Boolean).join(' · ');
-}
 for(const button of get('stats-modes').querySelectorAll('button')){
  button.addEventListener('click',()=>{
   statsMode=button.dataset.statsMode;
-  selectedReport=null;
-  for(const choice of get('stats-modes').querySelectorAll('button'))choice.setAttribute('aria-pressed',String(choice===button));
+   for(const choice of get('stats-modes').querySelectorAll('button'))choice.setAttribute('aria-pressed',String(choice===button));
   drawStats();
  });
 }
@@ -1697,9 +1757,11 @@ function drawRewards(){
   const row=body.insertRow(),timing=document.createElement('th');timing.textContent=ms?durationName(ms):'Visible';row.append(timing);
   for(const st of pathOrder){
    const candidates=visits.filter(v=>v.mode==='vision'&&(v.level??1)===rewardLevel&&v.exposure===ms&&v.stage===st);
-   const rank=Math.max(0,...candidates.map(medalRank));
-   const wins=candidates.filter(v=>medalRank(v)===3&&Number.isFinite(v.elapsedMs));
-   const record=wins.length?(Math.min(...wins.map(v=>v.elapsedMs))/1000).toLocaleString('fr',{maximumFractionDigits:1})+' s':'';
+   const retained=saved.retainedRewards?.[[rewardLevel,ms,st].join('|')];
+   const rank=Math.max(retained?.rank??0,...candidates.map(medalRank));
+   const wins=candidates.filter(v=>medalRank(v)===3&&v.elapsedMs>0);
+   const best=Math.min(retained?.record??Infinity,...wins.map(v=>v.elapsedMs));
+   const record=Number.isFinite(best)?responseDuration(best):'';
    const b=document.createElement('button');b.type='button';b.className='reward-cell rank-'+rank;
    b.append(heraldry(st,rewardLevel,rank));
    if(record){const detail=document.createElement('small');detail.textContent=record;b.append(detail);}
@@ -1712,7 +1774,7 @@ function drawRewards(){
 }
 get('open-rewards').addEventListener('click',()=>{rewardLevel=Math.min(sessionLevel,Math.max(1,completedLevel()));drawRewards();get('rewards').showModal();});
 get('open-account').addEventListener('click',()=>get('account').showModal());
-get('cycle').addEventListener('change',()=>{selectedReport=null;drawStats();});
+get('cycle').addEventListener('change',()=>{drawStats();});
 get('restart-stage').addEventListener('click',()=>{start('train');get('action').focus();});
 get('restart-path').addEventListener('click',()=>{
  saved.levelSlots={};
@@ -1728,7 +1790,6 @@ get('archive-cycle').addEventListener('click',()=>{
  saved.seen={};
  saved.levelSlots={};
  saved.path=pathState({});
- selectedReport=null;
  get('cycle').value='';
  const stored=persist();
  start(mode);
@@ -1906,6 +1967,7 @@ function finishPosition(){
  review=true;phase='pieces';
  const verdict=faults?'Lecture manquée · '+faults+' faute'+(faults>1?'s':''):checks.size?'Lecture exacte':'Exact · Aucun échec';
  message=checks.size||faults?[verdict,royalResult,compare('Échecs',picks,checks)].join('\n'):verdict;
+ if(!seriesExposure&&!together()&&opponentKing)message+='\nTemps de réponse : '+responseDuration(totals.ms);
 }
 function act(){
  if(review){
@@ -1923,7 +1985,7 @@ function act(){
   }
   const triedPhase=phase,lines=[];
   eachKing(side=>{phase=triedPhase;royalResult=rayResults[Number(side)];finishPosition();lines.push((side?'Roi adverse':'Ton roi')+' · '+message);});
-  totals.ms+=Math.max(0,performance.now()-phaseStart);message=lines.join('\n');paint();return;
+  totals.ms+=Math.max(0,performance.now()-phaseStart);message=lines.join('\n');if(!seriesExposure)message+='\nTemps de réponse : '+responseDuration(totals.ms);paint();return;
  }
  const moves=checkingMoves();
  if(phase==='king'){
