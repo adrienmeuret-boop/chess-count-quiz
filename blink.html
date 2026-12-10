@@ -250,7 +250,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
  <ol id="path-map" aria-label="Étapes du parcours"></ol>
  <section id="play-panel" aria-label="Commandes de jeu">
   <div class="play-setup" id="options">
-   <label id="exercise-label" for="exercise">Exercice</label><select id="exercise"><option value="6">Cases d’échec</option><option value="2">Balayer l’échiquier</option><option value="1">Attaque/Défense</option><option value="4">Relier</option></select>
+   <label id="exercise-label" for="exercise">Exercice</label><select id="exercise"><option value="6">Cases d’échec</option><option value="1">Attaque/Défense</option><option value="4">Relier</option><option value="2">Balayer échiquier</option></select>
    <label for="duration">Temps d’exposition</label>
    <select id="duration"><option value="0" selected>Pièces toujours visibles</option><option value="1000">1 s</option><option value="1500">1,5 s</option><option value="2000">2 s</option><option value="2500">2,5 s</option><option value="3000">3 s</option><option value="3500">3,5 s</option><option value="4000">4 s</option><option value="4500">4,5 s</option><option value="5000">5 s</option><option value="500">0,5 s</option></select>
   </div>
@@ -631,7 +631,7 @@ function weakAxes(player) {
 const exposureSteps=[0,5000,1500,1000];
 const pathOrder=[6,1,4,2];
 const maxLevel=10;
-const exerciseNames={1:'Attaque/Défense',4:'Relier',2:'Balayer l’échiquier',3:'Pièces exposées (ancien parcours)',5:'Croisements (ancien)',6:'Cases d’échec'};
+const exerciseNames={1:'Attaque/Défense',4:'Relier',2:'Balayer échiquier',3:'Pièces exposées (ancien parcours)',5:'Croisements (ancien)',6:'Cases d’échec'};
 function pathState(player) {
  const p=player.path;
  const level=Number.isInteger(p?.level)?Math.min(maxLevel,Math.max(1,p.level)):1;
@@ -1824,7 +1824,7 @@ function drawRewards(){
  const h=document.createElement('h3');h.textContent='Jeu libre · Niveau '+rewardLevel+(rewardLevel>unlocked?' · À débloquer':'');root.append(h);
  const table=document.createElement('table');table.className='reward-grid';
  const header=table.createTHead().insertRow();header.append(document.createElement('th'));
- for(const label of ['Cases\nd’échec','Attaque/\nDéfense','Relier','Balayer\nl’échiquier']){
+ for(const label of ['Cases\nd’échec','Attaque/\nDéfense','Relier','Balayer\néchiquier']){
   const th=document.createElement('th');th.textContent=label;if(label.startsWith('Attaque')){th.className='attack-heading';}header.append(th);
  }
  const body=table.createTBody(),visits=[...(saved.archives??[]).flatMap(c=>c.visits??[]),...saved.visits];
