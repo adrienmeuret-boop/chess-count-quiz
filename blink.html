@@ -193,7 +193,11 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .stats-summary h3,.free-stat h3{margin:0 0 5px}.free-stat p,.stats-summary p{margin:0}
 .free-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:8px}
 .free-stat footer{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:8px;font-size:.84rem}
-.assessment-cards .priority-value{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:30px}.priority-value img,.priority-piece-glyph{width:30px;height:30px;object-fit:contain;flex:none}.priority-piece-glyph{display:grid;place-items:center}
+.assessment-cards>div{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(30px,auto);align-content:center;column-gap:6px;min-height:54px}
+.assessment-cards .priority-value{align-self:center}
+.assessment-cards .priority-piece-icon{grid-column:2;grid-row:1 / span 2;align-self:center;width:54px;height:54px;object-fit:contain}
+.priority-piece-glyph{display:grid;place-items:center;font-size:2rem}
+.score-percent{color:hsl(var(--score-hue) 65% 69%);font-weight:700}
 </style>
 
 <dialog id="account" aria-labelledby="account-title">
@@ -1284,7 +1288,7 @@ function render() {
   const row=document.createElement('div');
   const amount=document.createElement('strong');
   amount.className=falsePick&&value>0?'feedback-false':status?'feedback-good':'feedback-bad';
-  amount.textContent=value;
+  if(value instanceof Node)amount.append(value);else amount.textContent=value;
   row.append(label+' : ',amount);
   if(goal){
    const objective=document.createElement('span');
@@ -1331,7 +1335,7 @@ function render() {
     const rows=recentStages.flatMap(visit=>visit.scoreVersion===2&&visit.axes?.['piece|'+name]?[visit.axes['piece|'+name]]:[]);
     const correct=rows.reduce((sum,row)=>sum+row.correct,0);
     const total=rows.reduce((sum,row)=>sum+row.total,0);
-    addResult(name[0].toUpperCase()+name.slice(1),total?scoreShare(correct,total):'Aucun exemple',correct===total);
+    addResult(name[0].toUpperCase()+name.slice(1),total?scoreDisplay(correct,total):'Aucun exemple',correct===total);
    }
   }
  }else if(phase==='done'&&results.length){
@@ -1488,7 +1492,15 @@ function recordResult(restarted=false){
  if(mode!=='vision'||results.length===queue.length)persist();
 }
 
-function scoreShare(correct,total){return correct+'/'+total+' · '+Math.round(100*(total-correct)/total)+' %';}
+function scorePercent(correct,total){return Math.round(100*correct/total);}
+function scoreShare(correct,total){return correct+'/'+total+' · '+scorePercent(correct,total)+' %';}
+function scoreDisplay(correct,total){
+ const score=document.createDocumentFragment(),percent=document.createElement('span');
+ const value=scorePercent(correct,total);
+ percent.className='score-percent';percent.style.setProperty('--score-hue',String(value*1.2));
+ percent.textContent=value+' %';score.append(correct+'/'+total+' · ',percent);
+ return score;
+}
 function drawVolumes(visits) {
  const root=get('volume-charts');
  root.replaceChildren();
@@ -1511,7 +1523,7 @@ function drawVolumes(visits) {
    const {total,correct}=counts[volumeKey(value)]??{total:0,correct:0};
    const errors=total-correct;
    const row=document.createElement('div');row.className='volume-row';
-   row.textContent=value[0].toUpperCase()+value.slice(1)+' · '+(total?scoreShare(correct,total):'—');
+   row.append(value[0].toUpperCase()+value.slice(1)+' · ',total?scoreDisplay(correct,total):'—');
    const track=document.createElement('div');track.className='volume-track';track.setAttribute('aria-hidden','true');
    for(const [className,count] of [['volume-correct',correct],['volume-error',errors]]){
     const segment=document.createElement('span');segment.className=className;segment.style.width=100*count/max+'%';track.append(segment);
@@ -1525,19 +1537,20 @@ function drawVolumes(visits) {
  ['Pièce à travailler','Camp à travailler','Densité à travailler'].forEach((label,i)=>{
   const card=document.createElement('div'),value=document.createElement('strong'),priority=priorities[i];
   value.className='priority-value';
-  const text=document.createElement('span');
-  text.textContent=priority?priority.value[0].toUpperCase()+priority.value.slice(1)+' · '+scoreShare(priority.correct,priority.total):'—';
-  value.append(text);
+  if(priority)value.append(priority.value[0].toUpperCase()+priority.value.slice(1)+' · ',scoreDisplay(priority.correct,priority.total));
+  else value.textContent='—';
+  const heading=document.createElement('span');heading.textContent=label;
+  card.append(heading,value);
   if(i===0&&priority){
    const piece=' PNBRQK'[names.indexOf(priority.value)];
    const glyph=document.createElement('span');glyph.textContent=pieces[piece];glyph.setAttribute('aria-hidden','true');
-   glyph.className='priority-piece-glyph';value.append(glyph);
+   glyph.className='priority-piece-icon priority-piece-glyph';card.append(glyph);
    pieceImage(piece).then(src=>{
     if(!src)return;
-    const image=new Image();image.alt='';image.src=src;glyph.replaceWith(image);
+    const image=new Image();image.className='priority-piece-icon';image.alt='';image.src=src;glyph.replaceWith(image);
    });
   }
-  card.append(label,value);cards.append(card);
+  cards.append(card);
  });root.append(cards);
 }
 function assessmentPriority(reports) {
