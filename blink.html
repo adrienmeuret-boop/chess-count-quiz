@@ -152,7 +152,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 #rewards{width:min(860px,calc(100% - 16px))}.shield{position:relative}.galons{position:absolute;left:0;right:0;bottom:5px;display:flex;justify-content:center;gap:1px}.galons i{width:3px;height:3px;background:#29231b;border-radius:50%}.badge-levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:5px}.reward-cell{width:100%;display:grid;justify-items:center;gap:2px;padding:5px;font-size:.84rem}.shield{background:#46423e;color:#d5d0c9;clip-path:polygon(0 0,100% 0,94% 65%,50% 100%,6% 65%);width:24px;height:26px;text-align:center;font-weight:800}.rank-1 .shield{background:#ae754d;color:#261c17}.rank-2 .shield{background:#c1c9d1;color:#24303a}.rank-3 .shield{background:#e8b954;color:#453212}.reward-cell small{font-size:.72rem}.reward-scroll{overflow:auto}.reward-grid{width:100%;border-spacing:3px;font-size:.82rem}.reward-grid th{font-size:.78rem}.reward-grid thead th{text-align:center;vertical-align:middle}.reward-grid td{min-width:60px}
 .edition{font:600 .73rem system-ui;color:#d2ac82;vertical-align:middle}
 #board.king-board{touch-action:none;user-select:none}
-.sq.target-undo{touch-action:manipulation;user-select:none;-webkit-touch-callout:none}
+.sq.target-undo{touch-action:pan-y pinch-zoom;user-select:none;-webkit-touch-callout:none}
 .sq .check-count{position:absolute;z-index:1;top:3px;right:3px;min-width:1.35em;padding:.16em .28em;box-sizing:border-box;border-radius:999px;background:#282335;color:#fff4e7;font:700 clamp(9px,1.65vw,13px)/1 system-ui;text-align:center;pointer-events:none}#board.king-mask .piece{visibility:hidden}
 .sq[data-light]:not([data-light="0"]){border:0;border-radius:0;box-shadow:inset 0 0 0 2px #f0d9b5}
 .sq.dark[data-light]:not([data-light="0"]){box-shadow:inset 0 0 0 2px #b58863}
@@ -1100,7 +1100,7 @@ function drawBoard() {
    badge.textContent=String(targetCount);badge.setAttribute('aria-hidden','true');button.append(badge);
   }
   const canUndoTarget=stage===4&&phase==='answer'&&targetCount>0;
-  let touchStart=null,longPress=false;
+  let touchStart=null,undoGesture=false;
   function refreshSquare(){
    drawBoard();
    get('board').children[index].focus();
@@ -1110,7 +1110,7 @@ function drawBoard() {
    if(last>=0){markedTargets.splice(last,1);refreshSquare();}
   }
   button.addEventListener('click', () => {
-   if(longPress){longPress=false;return;}
+   if(undoGesture){undoGesture=false;return;}
    if(square===focus)return;
    if(stage===4){
     const board=piecesFromFen(current.fen);
@@ -1124,18 +1124,23 @@ function drawBoard() {
   if(canUndoTarget){
    button.classList.add('target-undo');
    button.addEventListener('pointerdown',event=>{
-    longPress=false;
+    undoGesture=false;
     if(event.pointerType==='touch')touchStart={id:event.pointerId,time:event.timeStamp,x:event.clientX,y:event.clientY};
    });
    button.addEventListener('pointermove',event=>{
-    if(touchStart?.id===event.pointerId&&Math.hypot(event.clientX-touchStart.x,event.clientY-touchStart.y)>10)touchStart=null;
+    if(touchStart?.id!==event.pointerId)return;
+    const dx=Math.abs(event.clientX-touchStart.x),dy=Math.abs(event.clientY-touchStart.y);
+    if(dx>10||dy>10)touchStart.moved=true;
    });
    button.addEventListener('pointercancel',()=>{touchStart=null;});
    button.addEventListener('pointerup',event=>{
     if(touchStart?.id!==event.pointerId)return;
-    longPress=event.timeStamp-touchStart.time>=450;
+    const dx=Math.abs(event.clientX-touchStart.x),dy=Math.abs(event.clientY-touchStart.y);
+    const swipe=dx>=16&&dx>=1.5*dy;
+    const hold=!touchStart.moved&&Math.hypot(dx,dy)<=10&&event.timeStamp-touchStart.time>=450;
+    undoGesture=swipe||hold;
     touchStart=null;
-    if(longPress)undoAttack();
+    if(undoGesture)undoAttack();
    });
    button.addEventListener('contextmenu',event=>{
     event.preventDefault();
@@ -1260,8 +1265,7 @@ function render() {
  const answer=phase==='answer'||phase==='links';
  get('none').hidden=true;
  get('action').textContent={ready:'Afficher',flash:'Observe',answer:picked.length?'Valider':'Aucune réponse','links-ready':'Vérifier attaquants/défenseurs',links:picked.length?'Valider les liens':'Aucune réponse',review:'Suivant',done:mode==='train'?'Continuer le parcours':'Nouvelle série'}[phase];
- get('play-step').textContent=answer?
-  (stage===4?'Clique une fois par attaque sur chaque cible.':stage===1?'':stage===5?'Marque les cases vides. Chaque ligne s’arrête au premier obstacle.':''):'';
+ get('play-step').textContent=answer&&stage===5?'Chaque ligne s’arrête au premier obstacle.':'';
  if(stage!==2||phase==='links')colorRelationWords(get('question'));
  insertCampIcons(get('question'));colorRelationWords(get('play-step'));
  get('action').hidden=phase==='done'&&((mode==='test'&&!results.length)||(finishedPath&&!flashChallenge&&pathLevel.level===maxLevel));
