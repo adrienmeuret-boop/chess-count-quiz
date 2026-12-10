@@ -194,7 +194,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .free-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:8px}
 .free-stat footer{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:8px;font-size:.84rem}
 .assessment-cards>div{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto minmax(30px,auto);align-content:center;column-gap:6px;min-height:54px}
-.assessment-cards .priority-value{align-self:center}
+.assessment-cards>div>span:first-child,.assessment-cards .priority-value{grid-column:1}.assessment-cards .priority-value{grid-row:2;align-self:center}
 .assessment-cards .priority-piece-icon{grid-column:2;grid-row:1 / span 2;align-self:center;width:54px;height:54px;object-fit:contain}
 .priority-piece-glyph{display:grid;place-items:center;font-size:2rem}
 .score-percent{color:hsl(var(--score-hue) 65% 69%);font-weight:700}
