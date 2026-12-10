@@ -1331,7 +1331,7 @@ function render() {
     const rows=recentStages.flatMap(visit=>visit.scoreVersion===2&&visit.axes?.['piece|'+name]?[visit.axes['piece|'+name]]:[]);
     const correct=rows.reduce((sum,row)=>sum+row.correct,0);
     const total=rows.reduce((sum,row)=>sum+row.total,0);
-    addResult(name[0].toUpperCase()+name.slice(1),total?Math.round(100*correct/total)+' % · '+(total-correct)+'/'+total:'Aucun exemple',correct===total);
+    addResult(name[0].toUpperCase()+name.slice(1),total?scoreShare(correct,total):'Aucun exemple',correct===total);
    }
   }
  }else if(phase==='done'&&results.length){
@@ -1488,7 +1488,7 @@ function recordResult(restarted=false){
  if(mode!=='vision'||results.length===queue.length)persist();
 }
 
-function missedShare(missed,total){return missed+'/'+total+' · '+Math.round(100*missed/total)+' %';}
+function scoreShare(correct,total){return correct+'/'+total+' · '+Math.round(100*(total-correct)/total)+' %';}
 function drawVolumes(visits) {
  const root=get('volume-charts');
  root.replaceChildren();
@@ -1500,7 +1500,7 @@ function drawVolumes(visits) {
   row.total+=value.total;row.correct+=value.correct;
  }
  const categories={piece:names.slice(1),relative:['Camp joué','Camp adverse'],complexity:['0–19 relations','20–39 relations','40+ relations']};
- const title=document.createElement('h2');title.textContent='Liens manqués / observés';const priorities=[];
+ const title=document.createElement('h2');title.textContent='Liens repérés / observés';const priorities=[];
  const grid=document.createElement('div');grid.className='volume-grid';
  for(const [axis,values] of Object.entries(categories)){
   const group=document.createElement('section');group.className='volume-group';
@@ -1511,7 +1511,7 @@ function drawVolumes(visits) {
    const {total,correct}=counts[volumeKey(value)]??{total:0,correct:0};
    const errors=total-correct;
    const row=document.createElement('div');row.className='volume-row';
-   row.textContent=value[0].toUpperCase()+value.slice(1)+' · '+(total?missedShare(errors,total):'—');
+   row.textContent=value[0].toUpperCase()+value.slice(1)+' · '+(total?scoreShare(correct,total):'—');
    const track=document.createElement('div');track.className='volume-track';track.setAttribute('aria-hidden','true');
    for(const [className,count] of [['volume-correct',correct],['volume-error',errors]]){
     const segment=document.createElement('span');segment.className=className;segment.style.width=100*count/max+'%';track.append(segment);
@@ -1526,7 +1526,7 @@ function drawVolumes(visits) {
   const card=document.createElement('div'),value=document.createElement('strong'),priority=priorities[i];
   value.className='priority-value';
   const text=document.createElement('span');
-  text.textContent=priority?priority.value[0].toUpperCase()+priority.value.slice(1)+' · '+missedShare(priority.total-priority.correct,priority.total):'—';
+  text.textContent=priority?priority.value[0].toUpperCase()+priority.value.slice(1)+' · '+scoreShare(priority.correct,priority.total):'—';
   value.append(text);
   if(i===0&&priority){
    const piece=' PNBRQK'[names.indexOf(priority.value)];
@@ -1554,7 +1554,7 @@ function assessmentPriority(reports) {
  const weakest=candidates.filter(row=>row.missed>=2).sort((a,b)=>b.missed/b.total-a.missed/a.total||b.total-a.total)[0];
  if(!weakest)return 'Aucune faiblesse nette';
  const [piece,direction,distance]=weakest.pattern.split('~');
- return weakest.missed+'/'+weakest.total+' manqués · '+piece+' · '+direction.toLowerCase()+' · '+distance;
+ return scoreShare(weakest.total-weakest.missed,weakest.total)+' · '+piece+' · '+direction.toLowerCase()+' · '+distance;
 }
 function removeHistory(kind,archive,report){
  const list=archive?archive.visits:saved.visits;
