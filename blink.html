@@ -193,7 +193,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .stats-summary h3,.free-stat h3{margin:0 0 5px}.free-stat p,.stats-summary p{margin:0}
 .free-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:8px}
 .free-stat footer{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:8px;font-size:.84rem}
-.priority-piece{display:inline-flex;align-items:center;gap:6px}.priority-piece img{width:30px;height:30px;object-fit:contain;flex:none}
+.assessment-cards .priority-value{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:30px}.priority-value img,.priority-piece-glyph{width:30px;height:30px;object-fit:contain;flex:none}.priority-piece-glyph{display:grid;place-items:center}
 </style>
 
 <dialog id="account" aria-labelledby="account-title">
@@ -1524,11 +1524,14 @@ function drawVolumes(visits) {
  root.append(title,grid);const cards=document.createElement('div');cards.className='assessment-cards';
  ['Pièce à travailler','Camp à travailler','Densité à travailler'].forEach((label,i)=>{
   const card=document.createElement('div'),value=document.createElement('strong'),priority=priorities[i];
-  value.textContent=priority?priority.value+' · '+missedShare(priority.total-priority.correct,priority.total):'—';
+  value.className='priority-value';
+  const text=document.createElement('span');
+  text.textContent=priority?priority.value[0].toUpperCase()+priority.value.slice(1)+' · '+missedShare(priority.total-priority.correct,priority.total):'—';
+  value.append(text);
   if(i===0&&priority){
    const piece=' PNBRQK'[names.indexOf(priority.value)];
    const glyph=document.createElement('span');glyph.textContent=pieces[piece];glyph.setAttribute('aria-hidden','true');
-   value.className='priority-piece';value.prepend(glyph);
+   glyph.className='priority-piece-glyph';value.append(glyph);
    pieceImage(piece).then(src=>{
     if(!src)return;
     const image=new Image();image.alt='';image.src=src;glyph.replaceWith(image);
