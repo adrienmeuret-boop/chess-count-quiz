@@ -136,7 +136,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .volume-group{padding:10px;border:1px solid #51483f;border-radius:5px}
 .volume-group h3{margin:0 0 8px;font-size:1rem}
 .volume-row{margin:6px 0;font-size:.85rem}
-.volume-track{display:flex;height:8px;background:#403a35;border-radius:4px;overflow:hidden;margin-top:4px}
+.volume-track{display:flex;height:8px;border-radius:4px;overflow:hidden;margin-top:4px}
 .volume-correct{background:#83acda}.volume-error{background:#d77e70}
 .progress-controls label[hidden]{display:none}
 #progress-filters{margin-top:8px}
@@ -1532,8 +1532,9 @@ function drawVolumes(visits) {
    const row=document.createElement('div');row.className='volume-row';
    row.append(value[0].toUpperCase()+value.slice(1)+' · ',total?scoreDisplay(correct,total):'—');
    const track=document.createElement('div');track.className='volume-track';track.setAttribute('aria-hidden','true');
+   track.style.width=75*total/max+'%';
    for(const [className,count] of [['volume-correct',correct],['volume-error',errors]]){
-    const segment=document.createElement('span');segment.className=className;segment.style.width=100*count/max+'%';track.append(segment);
+    const segment=document.createElement('span');segment.className=className;segment.style.width=(total?100*count/total:0)+'%';track.append(segment);
    }
    row.append(track);group.append(row);
   }
