@@ -57,7 +57,7 @@ input,select{max-width:100%;box-sizing:border-box}
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:10px;width:var(--board-width);margin-bottom:12px}
 .topbar h1,.account-heading h2{margin:0}
 main{width:100%;box-sizing:border-box}
-@media(max-width:760px){.topbar{gap:6px;width:min(100%,560px);margin-inline:auto}.topbar h1{font-size:1.35rem}}
+@media(max-width:760px){.topbar{gap:6px;width:min(100%,560px);margin-inline:auto;flex-wrap:wrap}.topbar h1{font-size:1.35rem}}
 #account,#rewards{width:min(640px,calc(100% - 32px));max-height:85vh;box-sizing:border-box;padding:20px;background:#2b2723;color:#e4dfd7;border:1px solid #51483f;border-radius:8px}
 #account::backdrop,#rewards::backdrop{background:#000a}.account-heading{margin-bottom:18px}
 .after-game{margin-top:16px;display:grid;gap:8px}.progress-controls{margin-top:10px}
@@ -147,7 +147,8 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .assessment-cards small{color:#bbb1a7}
 .assessment-history{list-style:none;padding:0;display:grid;gap:4px}
 .assessment-history button{width:100%;text-align:left}
-.game-purpose{margin:2px 0 0;color:#c4bbb1;font-size:.75rem;line-height:1.3}
+.blink-heading{display:flex;align-items:baseline;gap:8px;min-width:0}
+.game-purpose{margin:0;color:#c4bbb1;font-size:.75rem;line-height:1.3}
 .stats-reset{margin-top:16px}
 .stats-reset p{margin:6px 0 0}
 .rewards-levels{display:grid;gap:6px;padding-inline-start:1.4rem}
@@ -233,9 +234,9 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
  <div id="diagnostic"></div>
 </dialog>
 <header class="topbar">
-<div>
+<div class="blink-heading">
  <h1>Blink</h1>
- <p class="game-purpose">Blink t’entraîne à voir les relations sur l’échiquier en un clin d’œil.</p>
+ <p class="game-purpose">T’entraîne à voir les relations sur l’échiquier en un clin d’œil.</p>
 </div>
 <nav aria-label="Navigation du jeu">
  <button id="train" aria-pressed="true">Parcours</button>
@@ -1938,6 +1939,7 @@ function stopKingExposure(exit=true){clearTimeout(kingTimer);get('board').classL
 const kingExercise=(()=>{const el=get;
 let review=false,drag=null;
 let picks=new Set(),royal=new Set();
+const strokeArrivals={king:new Map(),pieces:new Map()};
 let pairs;
 const together=()=>sessionLevel>=3;
 function selectKing(side){
@@ -2003,14 +2005,14 @@ function validStroke(from,to){
 }
 function submitStroke(from,to){
  if(review||!validStroke(from,to))return;
- if(phase==='king'){
-  if(from!==king)return;
-  toggle(royal,royalRay(to));
- }else{
-  const p=board[from];
-  if(!p||(p===p.toUpperCase())===(board[king]==='K'))return;
-  toggle(picks,from+to);
- }
+ const end=phase==='king'?royalRay(to):to;
+ const choice=phase==='king'?end:from+to;
+ const selections=phase==='king'?royal:picks;
+ const arrivals=strokeArrivals[phase];
+ const key=from+end;
+ toggle(selections,choice);
+ if(selections.has(choice))arrivals.set(key,end);
+ else arrivals.delete(key);
  paint();
 }
 function paint(){
@@ -2027,7 +2029,6 @@ function paint(){
  function shadeSide(){
   for(const end of (phase==='king'?royal:expectedRays())){
    shade(king,end,1);
-   if(phase==='king'&&!review)countArrival(king,end);
   }
   for(const move of (review?checkingMoves():picks)){
    const from=move.slice(0,2),to=move.slice(2,4);
@@ -2040,8 +2041,14 @@ function paint(){
   const royalPreview=phase==='king'&&drag.from===king;
   shade(drag.from,royalPreview?(royalRay(drag.over)||drag.over):drag.over,royalPreview?1:2);
  }
+ const arrivalNumbers=new Map();
+ if(!review){
+  let number=0;
+  for(const end of strokeArrivals[phase].values())arrivalNumbers.set(end,++number);
+ }
  for(const cell of el('board').children){
-  const square=cell.dataset.square,count=originsBySquare.get(square)?.size??0;
+  const square=cell.dataset.square;
+  const count=review?originsBySquare.get(square)?.size??0:arrivalNumbers.get(square)??0;
   cell.dataset.light=colors.get(square)||0;
   const badge=cell.querySelector('.check-count');
   if(count<2){
@@ -2050,7 +2057,7 @@ function paint(){
    const marker=badge??document.createElement('span');
    marker.className='check-count';marker.setAttribute('aria-hidden','true');marker.textContent=String(count);
    if(!badge)cell.append(marker);
-   cell.setAttribute('aria-label',square+' · '+count+' traits');
+   cell.setAttribute('aria-label',square+(review?' · '+count+' traits':' · Trait '+count));
   }
  }
  const whiteKing=board[king]==='K';
@@ -2144,6 +2151,7 @@ function act(){
 };
 
 function resetRead(){
+ strokeArrivals.king.clear();strokeArrivals.pieces.clear();
  picks.clear();royal.clear();review=false;phase='king';message=royalResult='';drag=null;
  phaseStart=performance.now();setup();
  if(seriesExposure)kingTimer=setTimeout(()=>grid.classList.add('king-mask'),seriesExposure);
@@ -2151,6 +2159,7 @@ function resetRead(){
 function open(){
  get('link-roles').hidden=true;
  totals={expected:0,found:0,falseCount:0,axes:[],ms:0,emptyResponse:false,emptyChecks:{correct:0,total:0}};
+ strokeArrivals.king.clear();strokeArrivals.pieces.clear();
  pairs=[0,1].map(()=>({royal:new Set(),picks:new Set()}));({picks,royal}=pairs[0]);opponentKing=false;grid.classList.add('king-board');
  get('arrow').replaceChildren();get('test-review').replaceChildren();
  get('action').parentElement.querySelector('.flash-challenge')?.remove();
