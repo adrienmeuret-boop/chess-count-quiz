@@ -2019,13 +2019,20 @@ function paint(){
   if(opponentKing)flag=3-flag;
   for(const sq of pathSquares(from,to).slice(1))colors.set(sq,(colors.get(sq)||0)|flag);
  }
+ function countArrival(from,to){
+  const origins=originsBySquare.get(to)??new Set();
+  origins.add(from);
+  originsBySquare.set(to,origins);
+ }
  function shadeSide(){
-  for(const end of (phase==='king'?royal:expectedRays()))shade(king,end,1);
+  for(const end of (phase==='king'?royal:expectedRays())){
+   shade(king,end,1);
+   if(phase==='king'&&!review)countArrival(king,end);
+  }
   for(const move of (review?checkingMoves():picks)){
    const from=move.slice(0,2),to=move.slice(2,4);
    shade(from,to,2);
-   const origins=originsBySquare.get(to)??new Set();
-   origins.add(from);originsBySquare.set(to,origins);
+   countArrival(from,to);
   }
  }
  if(together())eachKing(shadeSide);else shadeSide();
@@ -2043,7 +2050,7 @@ function paint(){
    const marker=badge??document.createElement('span');
    marker.className='check-count';marker.setAttribute('aria-hidden','true');marker.textContent=String(count);
    if(!badge)cell.append(marker);
-   cell.setAttribute('aria-label',square+' · '+count+' pièces');
+   cell.setAttribute('aria-label',square+' · '+count+' traits');
   }
  }
  const whiteKing=board[king]==='K';
