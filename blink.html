@@ -2019,7 +2019,10 @@ function paint(){
  const colors=new Map(),originsBySquare=new Map();
  function shade(from,to,flag){
   if(opponentKing)flag=3-flag;
-  for(const sq of pathSquares(from,to).slice(1))colors.set(sq,(colors.get(sq)||0)|flag);
+  for(const sq of pathSquares(from,to).slice(1)){
+   const existing=colors.get(sq);
+   colors.set(sq,existing?3:flag);
+  }
  }
  function countArrival(from,to){
   const origins=originsBySquare.get(to)??new Set();
