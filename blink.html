@@ -1939,7 +1939,6 @@ function stopKingExposure(exit=true){clearTimeout(kingTimer);get('board').classL
 const kingExercise=(()=>{const el=get;
 let review=false,drag=null;
 let picks=new Set(),royal=new Set();
-const strokeArrivals={king:new Map(),pieces:new Map()};
 let pairs;
 const together=()=>sessionLevel>=3;
 function selectKing(side){
@@ -1997,74 +1996,75 @@ function compare(label,guesses,expected){
 function validStroke(from,to){
  if(!from||!to||from===to)return false;
  if(phase==='king')return from===king&&!!royalRay(to);
- const piece=board[from];if(!piece||(piece===piece.toUpperCase())===(board[king]==='K'))return false;
- const dx=Math.abs(from.charCodeAt(0)-to.charCodeAt(0)),dy=Math.abs(+from[1]-+to[1]);
- if(piece.toLowerCase()==='n')return dx*dy===2;
- if(piece.toLowerCase()==='p')return dx===0||dx===1&&dy===1;
- return dx===0||dy===0||dx===dy;
+ const piece=board[from];
+ if(!piece)return false;
+ const white=piece===piece.toUpperCase();
+ if(white===(board[king]==='K'))return false;
+ const target=board[to];
+ if(target&&(target===target.toUpperCase())===white)return false;
+ const dx=Math.abs(from.charCodeAt(0)-to.charCodeAt(0));
+ const step=Number(to[1])-Number(from[1]),dy=Math.abs(step);
+ const straight=dx===0||dy===0,diagonal=dx===dy;
+ switch(piece.toLowerCase()){
+  case 'n': return dx*dy===2;
+  case 'k': return Math.max(dx,dy)===1;
+  case 'p': {
+   const forward=white?1:-1;
+   if(dx===1)return step===forward&&Boolean(target||to===current.fen.split(' ')[3]);
+   if(dx||target)return false;
+   if(step===forward)return true;
+   return step===2*forward&&Number(from[1])===(white?2:7)&&!board[from[0]+(Number(from[1])+forward)];
+  }
+  case 'b': if(!diagonal)return false;break;
+  case 'r': if(!straight)return false;break;
+  case 'q': if(!straight&&!diagonal)return false;break;
+  default: return false;
+ }
+ return pathSquares(from,to).slice(1,-1).every(square=>!board[square]);
 }
 function submitStroke(from,to){
  if(review||!validStroke(from,to))return;
- const end=phase==='king'?royalRay(to):to;
- const choice=phase==='king'?end:from+to;
- const selections=phase==='king'?royal:picks;
- const arrivals=strokeArrivals[phase];
- const key=from+end;
- toggle(selections,choice);
- if(selections.has(choice))arrivals.set(key,to);
- else arrivals.delete(key);
- paint();
+ if(phase==='king')toggle(royal,royalRay(to));
+ else toggle(picks,from+to);
 }
 function paint(){
- const colors=new Map(),originsBySquare=new Map();
+ const colors=new Map(),overlappingArrivals=new Set();
  function shade(from,to,flag){
-  if(opponentKing)flag=3-flag;
-  for(const sq of pathSquares(from,to).slice(1)){
-   const existing=colors.get(sq);
-   colors.set(sq,existing?3:flag);
-  }
- }
- function countArrival(from,to){
-  const origins=originsBySquare.get(to)??new Set();
-  origins.add(from);
-  originsBySquare.set(to,origins);
+  const color=opponentKing?3-flag:flag;
+  for(const square of pathSquares(from,to).slice(1))colors.set(square,color);
  }
  function shadeSide(){
-  for(const end of (phase==='king'?royal:expectedRays())){
-   shade(king,end,1);
-  }
+  for(const end of (phase==='king'?royal:expectedRays()))shade(king,end,1);
+ }
+ function shadeChecks(){
+  if(phase==='king')return;
+  const drawnEdges=new Set();
   for(const move of (review?checkingMoves():picks)){
    const from=move.slice(0,2),to=move.slice(2,4);
    shade(from,to,2);
-   countArrival(from,to);
+   if(review||board[from]?.toLowerCase()==='n')continue;
+   const squares=pathSquares(from,to);
+   const edges=squares.slice(1).map((square,index)=>[squares[index],square].sort().join(''));
+   if(edges.some(edge=>drawnEdges.has(edge)))overlappingArrivals.add(to);
+   edges.forEach(edge=>drawnEdges.add(edge));
   }
  }
- if(together())eachKing(shadeSide);else shadeSide();
+ if(together()){
+  eachKing(shadeSide);
+  eachKing(shadeChecks);
+ }else{
+  shadeSide();
+  shadeChecks();
+ }
  if(drag&&validStroke(drag.from,drag.over)){
-  const royalPreview=phase==='king'&&drag.from===king;
-  shade(drag.from,royalPreview?(royalRay(drag.over)||drag.over):drag.over,royalPreview?1:2);
+  const royalPreview=phase==='king';
+  shade(drag.from,royalPreview?royalRay(drag.over):drag.over,royalPreview?1:2);
  }
- const arrivalNumbers=new Map();
- if(!review){
-  let number=0;
-  for(const end of strokeArrivals[phase].values()){
-   arrivalNumbers.set(end,++number);
-   if(number>1)colors.set(end,3);
-  }
- }
+ for(const square of overlappingArrivals)colors.set(square,3);
  for(const cell of el('board').children){
   const square=cell.dataset.square;
-  const count=review?originsBySquare.get(square)?.size??0:arrivalNumbers.get(square)??0;
   cell.dataset.light=colors.get(square)||0;
-  const badge=cell.querySelector('.check-count');
-  if(count<2){
-   badge?.remove();cell.setAttribute('aria-label',square);
-  }else{
-   const marker=badge??document.createElement('span');
-   marker.className='check-count';marker.setAttribute('aria-hidden','true');marker.textContent=String(count);
-   if(!badge)cell.append(marker);
-   cell.setAttribute('aria-label',square+(review?' · '+count+' traits':' · Trait '+count));
-  }
+  cell.setAttribute('aria-label',square);
  }
  const whiteKing=board[king]==='K';
  el('question').hidden=review;
@@ -2157,7 +2157,6 @@ function act(){
 };
 
 function resetRead(){
- strokeArrivals.king.clear();strokeArrivals.pieces.clear();
  picks.clear();royal.clear();review=false;phase='king';message=royalResult='';drag=null;
  phaseStart=performance.now();setup();
  if(seriesExposure)kingTimer=setTimeout(()=>grid.classList.add('king-mask'),seriesExposure);
@@ -2165,7 +2164,6 @@ function resetRead(){
 function open(){
  get('link-roles').hidden=true;
  totals={expected:0,found:0,falseCount:0,axes:[],ms:0,emptyResponse:false,emptyChecks:{correct:0,total:0}};
- strokeArrivals.king.clear();strokeArrivals.pieces.clear();
  pairs=[0,1].map(()=>({royal:new Set(),picks:new Set()}));({picks,royal}=pairs[0]);opponentKing=false;grid.classList.add('king-board');
  get('arrow').replaceChildren();get('test-review').replaceChildren();
  get('action').parentElement.querySelector('.flash-challenge')?.remove();
