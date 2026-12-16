@@ -236,7 +236,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 <header class="topbar">
 <div class="blink-heading">
  <h1>Blink</h1>
- <p class="game-purpose">T’entraîne à voir les relations sur l’échiquier en un clin d’œil.</p>
+ <p class="game-purpose">à voir les relations sur l’échiquier en un clin d’œil.</p>
 </div>
 <nav aria-label="Navigation du jeu">
  <button id="train" aria-pressed="true">Parcours</button>
@@ -2011,7 +2011,7 @@ function submitStroke(from,to){
  const arrivals=strokeArrivals[phase];
  const key=from+end;
  toggle(selections,choice);
- if(selections.has(choice))arrivals.set(key,end);
+ if(selections.has(choice))arrivals.set(key,to);
  else arrivals.delete(key);
  paint();
 }
