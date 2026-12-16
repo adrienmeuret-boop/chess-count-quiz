@@ -2028,7 +2028,7 @@ function submitStroke(from,to){
  else toggle(picks,from+to);
 }
 function paint(){
- const colors=new Map(),overlappingArrivals=new Set();
+ const colors=new Map(),arrivals=new Map();
  function shade(from,to,flag){
   const color=opponentKing?3-flag:flag;
   for(const square of pathSquares(from,to).slice(1))colors.set(square,color);
@@ -2038,15 +2038,12 @@ function paint(){
  }
  function shadeChecks(){
   if(phase==='king')return;
-  const drawnEdges=new Set();
   for(const move of (review?checkingMoves():picks)){
    const from=move.slice(0,2),to=move.slice(2,4);
    shade(from,to,2);
-   if(review||board[from]?.toLowerCase()==='n')continue;
-   const squares=pathSquares(from,to);
-   const edges=squares.slice(1).map((square,index)=>[squares[index],square].sort().join(''));
-   if(edges.some(edge=>drawnEdges.has(edge)))overlappingArrivals.add(to);
-   edges.forEach(edge=>drawnEdges.add(edge));
+   const origins=arrivals.get(to)??new Set();
+   origins.add(from);
+   arrivals.set(to,origins);
   }
  }
  if(together()){
@@ -2060,11 +2057,22 @@ function paint(){
   const royalPreview=phase==='king';
   shade(drag.from,royalPreview?royalRay(drag.over):drag.over,royalPreview?1:2);
  }
- for(const square of overlappingArrivals)colors.set(square,3);
  for(const cell of el('board').children){
   const square=cell.dataset.square;
-  cell.dataset.light=colors.get(square)||0;
-  cell.setAttribute('aria-label',square);
+  const count=arrivals.get(square)?.size??0;
+  cell.dataset.light=count?3:colors.get(square)||0;
+  const badge=cell.querySelector('.check-count');
+  if(count<2){
+   badge?.remove();
+   cell.setAttribute('aria-label',square);
+  }else{
+   const marker=badge??document.createElement('span');
+   marker.className='check-count';
+   marker.setAttribute('aria-hidden','true');
+   marker.textContent=String(count);
+   if(!badge)cell.append(marker);
+   cell.setAttribute('aria-label',square+' · '+count+' pièces');
+  }
  }
  const whiteKing=board[king]==='K';
  el('question').hidden=review;
