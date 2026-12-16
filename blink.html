@@ -2047,7 +2047,10 @@ function paint(){
  const arrivalNumbers=new Map();
  if(!review){
   let number=0;
-  for(const end of strokeArrivals[phase].values())arrivalNumbers.set(end,++number);
+  for(const end of strokeArrivals[phase].values()){
+   arrivalNumbers.set(end,++number);
+   if(number>1)colors.set(end,3);
+  }
  }
  for(const cell of el('board').children){
   const square=cell.dataset.square;
