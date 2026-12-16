@@ -2029,18 +2029,19 @@ function submitStroke(from,to){
 }
 function paint(){
  const colors=new Map(),arrivals=new Map();
- function shade(from,to,flag){
-  const color=opponentKing?3-flag:flag;
+ function shade(from,to){
+  const piece=board[from];
+  const color=piece===piece.toUpperCase()?1:2;
   for(const square of pathSquares(from,to).slice(1))colors.set(square,color);
  }
  function shadeSide(){
-  for(const end of (phase==='king'?royal:expectedRays()))shade(king,end,1);
+  for(const end of (phase==='king'?royal:expectedRays()))shade(king,end);
  }
  function shadeChecks(){
   if(phase==='king')return;
   for(const move of (review?checkingMoves():picks)){
    const from=move.slice(0,2),to=move.slice(2,4);
-   shade(from,to,2);
+   shade(from,to);
    const origins=arrivals.get(to)??new Set();
    origins.add(from);
    arrivals.set(to,origins);
@@ -2055,7 +2056,7 @@ function paint(){
  }
  if(drag&&validStroke(drag.from,drag.over)){
   const royalPreview=phase==='king';
-  shade(drag.from,royalPreview?royalRay(drag.over):drag.over,royalPreview?1:2);
+  shade(drag.from,royalPreview?royalRay(drag.over):drag.over);
  }
  for(const cell of el('board').children){
   const square=cell.dataset.square;
