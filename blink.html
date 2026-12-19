@@ -210,7 +210,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 #reward-levels>.reward-grade{display:grid;grid-template-columns:1fr;margin:12px auto 16px}
 #reward-levels>.reward-grade .level-badge{display:grid;place-items:center;max-width:43px;font-size:1.15rem;font-weight:800;padding-bottom:8px}
 #reward-levels>.reward-grade .flag-outline .flag-edge{stroke:#d9b675;stroke-width:2px}
-#reward-levels>.reward-gallery{grid-template-columns:repeat(5,minmax(0,1fr));gap:7px 12px;max-width:360px;margin:0 auto 16px}
+#reward-levels>.reward-gallery{grid-template-columns:repeat(9,minmax(0,1fr));gap:4px;max-width:360px;margin:0 auto 16px}
 #reward-levels>.reward-gallery .level-badge{max-width:30px;font-weight:750}
 @media(min-width:761px){#reward-levels>.reward-gallery .level-badge{max-width:36px}}
 #reward-levels>.reward-grid .reward-cell{height:auto;min-height:44px;flex-direction:column;gap:1px}
@@ -2023,10 +2023,11 @@ function drawRewards(){
  root.append(grade);
  const badges=document.createElement('div');badges.className='badge-levels reward-gallery';
  for(let n=1;n<=maxLevel;n++){
+  if(n===unlocked)continue;
   const button=document.createElement('button');button.className='level-badge';button.type='button';button.textContent=String(n);button.style.setProperty('--flag-hue',String(levelHues[n-1]));
   button.setAttribute('aria-label','Récompenses du niveau '+n);button.setAttribute('aria-pressed',String(n===rewardLevel));
-  const earned=n<=earnedLevel;button.disabled=!earned&&n!==unlocked;
-  button.textContent=earned||n===unlocked?String(n):'';button.title='Niveau '+n+(earned?'':' · à valider');
+  const earned=n<=earnedLevel;button.disabled=!earned;
+  button.textContent=earned?String(n):'';button.title='Niveau '+n+(earned?'':' · à valider');
   drawFlag(button,earned?n:0);
   button.dataset.complete=String(earned);button.onclick=()=>{rewardLevel=n;drawRewards();};badges.append(button);
  }
