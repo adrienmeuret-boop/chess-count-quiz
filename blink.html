@@ -1786,7 +1786,7 @@ get('duration').addEventListener('change',()=>{
  const ms=Number(get('duration').value);
  if(mode==='vision'){
   const required=ms<=1000&&ms>0?10:Math.max(1,levelTiming.indexOf(ms)+1);
-  freeLevel=Math.max(freeLevel,required);
+  freeLevel=required;
  }
  start(mode,null,ms);
 });
