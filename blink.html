@@ -45,7 +45,7 @@ button[aria-pressed=true]:not(.sq,.level-badge){background:#303c48;border-color:
 #question{font-size:clamp(1rem,2.5vw,1.12rem);margin:0}
 @media(max-width:760px){#status{font-size:.75rem}}
 a{color:#9ac2eb}h2{font-size:1.1rem;margin:18px 0 8px}
-#chart,#stats,#diagnostic{overflow-x:auto}
+#chart,#stats{overflow-x:auto}
 input,select{max-width:100%;box-sizing:border-box}
 @media(max-width:760px){
  main{grid-template-columns:minmax(0,1fr);gap:14px}
@@ -92,7 +92,7 @@ main{width:100%;box-sizing:border-box}
 .account-field input::file-selector-button{font:inherit;margin:4px;padding:5px;border:1px solid #665b50;border-radius:4px}
 #account #cycle-status{margin:0}
 #account #cycle-status:empty{display:none}
-#account #profile-status,#account #diagnostic>p{max-width:54ch;margin:12px auto;line-height:1.45}
+#account #profile-status{max-width:54ch;margin:12px auto;line-height:1.45}
 @media(max-width:540px){.account-grid{grid-template-columns:1fr}#account .account-heading{padding:0;gap:8px}#account .account-heading form{position:static}}
 :root{--target-blue:#83acda}
 .feedback-target{color:var(--target-blue)}
@@ -233,7 +233,6 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
   </section>
  </div>
  <p id="profile-status" role="status"></p>
- <div id="diagnostic"></div>
 </dialog>
 <header class="topbar">
 <div class="blink-heading">
@@ -387,8 +386,10 @@ function refreshProfiles() {
  get('cycle').value='';
  get('cycle-status').textContent='';
  get('bank').value = saved.useBank && saved.bank.length ? 'personal' : 'base';
- drawDiagnostic();
- get('profile-status').textContent = saved.bank.length ? saved.bank.length+' positions dans ta banque.' : 'Ta banque personnelle est vide.';
+ const imported=saved.pgnComparison??saved.baseline;
+ get('profile-status').textContent=imported
+  ? imported.games+' parties · '+imported.analysed+' analysées · '+saved.bank.length+' positions.'
+  : saved.bank.length?saved.bank.length+' positions dans ta banque.':'Ta banque personnelle est vide.';
 }
 
 function activateProfile(index) {
@@ -511,11 +512,6 @@ async function addPGN(file, player, nickname, chessLoader = () => import('https:
  return {read,skipped,matched,baseline:audit.axes,audited:audit.games,added:unique.size-originalSize,remaining:Math.max(0,games.length-250)};
 }
 
-const patterns = {
- bishop:'Diagonales du fou', queenDiag:'Diagonales de la dame', queenLine:'Lignes droites de la dame',
- rook:'Lignes de la tour', knight:'Cavaliers', pawn:'Pions', king:'Roi'
-};
-
 function motif(piece, from, to) {
  const dx=Math.abs(from.charCodeAt(0)-to.charCodeAt(0)), dy=Math.abs(Number(from[1])-Number(to[1]));
  const families={b:'bishop',q:dx===dy?'queenDiag':'queenLine',r:'rook',n:'knight',p:'pawn',k:'king'};
@@ -593,38 +589,6 @@ function auditGame(moves, side, Chess, audit, annotations) {
 function priorities(audit) {
  return Object.entries(audit?.counts??{}).filter(([,row])=>row.opportunities>=8&&row.missed>=3)
   .sort((a,b)=>b[1].missed/(b[1].opportunities+12)-a[1].missed/(a[1].opportunities+12));
-}
-
-function drawDiagnostic() {
- const box=get('diagnostic');
- box.replaceChildren();
- const audit=saved.diagnostic?.annotated ? saved.diagnostic : null;
- const heading=document.createElement('p');
- heading.textContent=audit ? 'Diagnostic sur '+audit.games+' parties · gaffes annotées et prises directes' :
-  'Pour un diagnostic, importe au moins 50 parties analysées par Lichess (export PGN avec évaluations). Entre le pseudo utilisé dans tes parties.';
- box.append(heading);
- if(!audit) return;
- const ranked=priorities(audit);
- if(ranked.length) {
-  const p=document.createElement('p');
-  p.textContent='Priorité des exercices : '+ranked.slice(0,2).map(([key])=>patterns[key.split(':')[0]]+(key.endsWith(':long')?' à distance':'')).join(', ')+'.';
-  box.append(p);
- }
- const baseline=document.createElement('p');
- baseline.textContent='Bilan initial (prises après gaffe annotée, par attaquant adverse) : '+
-  [['Pion',['pawn']],['Cavalier',['knight']],['Fou',['bishop']],['Tour',['rook']],['Dame',['queenDiag','queenLine']],['Roi',['king']]].map(([label,keys])=>{
-   const rows=Object.entries(audit.counts).filter(([key])=>keys.includes(key.split(':')[0])).map(([,row])=>row);
-   return label+' '+rows.reduce((n,row)=>n+row.missed+row.newlyAllowed,0);
-  }).join(' · ')+'.';
- box.append(baseline);
- const table=document.createElement('table');
- table.innerHTML='<thead><tr><th>Motif</th><th>Expositions</th><th>Prises déjà possibles</th><th>Prises nouvellement possibles</th></tr></thead><tbody></tbody>';
- for(const [key,row] of Object.entries(audit.counts).sort(([a],[b])=>a.localeCompare(b))) {
-  const tr=table.querySelector('tbody').insertRow();
-  for(const value of [patterns[key.split(':')[0]]+(key.endsWith(':long')?' (4 cases ou plus)':''),row.opportunities,row.missed,row.newlyAllowed])
-   tr.insertCell().textContent=value;
- }
- box.append(table);
 }
 
 const axisLabels = {
@@ -1829,7 +1793,11 @@ get('replace-pgn').addEventListener('change',async event=>{
   if(player===saved){
    refreshProfiles();
    start(mode);
-   status.textContent='Nouveau diagnostic PGN · '+report.matched+' parties du profil · '+report.audited+' analysées · '+candidate.bank.length+' positions.';
+   get('progress').open=true;
+   get('progress-filters').open=true;
+   get('cycle').value='initial';
+   drawStats();
+   status.textContent=report.matched+' parties du profil · '+report.audited+' analysées · '+candidate.bank.length+' positions.';
   }
  }catch(error){
   if(player===saved)status.textContent='Remplacement impossible. '+error.message;
@@ -1984,7 +1952,6 @@ get('reset-stats').addEventListener('click',()=>{
  freeLevel=1;
  rewardLevel=1;
  get('cycle').value='';
- drawDiagnostic();
  start(mode);
  status.textContent='Statistiques réinitialisées.';
 });
