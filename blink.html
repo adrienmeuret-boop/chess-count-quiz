@@ -228,7 +228,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 #reward-levels>.reward-gallery .level-badge:disabled{max-width:33.75px}
 #reward-levels>.reward-grid .reward-cell{height:auto;min-height:44px;flex-direction:column;gap:1px}
 #reward-levels>.reward-grid .reward-cell small{white-space:nowrap;line-height:1.15;font-variant-numeric:tabular-nums}
-#reward-levels>.reward-grid thead th{padding:0 2px}
+#reward-levels>.reward-grid:not(.gallery-grid) thead th{padding:6px 2px}
 .reward-rules{max-width:480px;margin:12px auto 0;color:#c4bbb1;font-size:clamp(.58rem,2.65vw,.78rem);line-height:1.45;text-align:center;white-space:nowrap}
 #sync-login-form{display:grid;gap:8px}#sync-login-form[hidden]{display:none}#sync-switch,#forgot-password{background:transparent;border-color:transparent;text-decoration:underline}
 #stats-axes{margin:8px 0}
@@ -2230,8 +2230,8 @@ get('replace-pgn').addEventListener('change',async event=>{
 function rewardRules(){
  const note=document.createElement('p');
  note.className='reward-rules';
- note.title='Pour 3 galons, il faut aussi éviter les faux positifs.';
- note.textContent='Galons : 1 · 4/6 ou 8/12\u00a0\u00a0\u00a0 2 · 5/6 ou 11/12\u00a0\u00a0\u00a0 3 · 6/6 ou 12/12 · pièces visibles : 30 s ou 60 s au 3ᵉ galon';
+ note.title='Pour 3 galons, évite les fausses alertes. En pièces visibles, termine en 30 s maximum pour Cases d’échec ou 60 s pour les autres exercices.';
+ note.textContent='Galons : 1 · 4/6 ou 8/12\u00a0\u00a0\u00a0 2 · 5/6 ou 11/12\u00a0\u00a0\u00a0 3 · 6/6 ou 12/12';
  return note;
 }
 function freeGalonGoal(stage,rank,exposure){
