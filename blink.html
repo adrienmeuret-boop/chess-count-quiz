@@ -1880,7 +1880,7 @@ function drawFreeScores(visits){
 function drawStats(){
  const root=get('stats'),initial=saved.pgnComparison??saved.baseline;
  const runs=completedPathRuns(saved.visits.filter(currentPathVisit));
- const options=new Map([['none',{name:'Aucun bilan'}],['',{name:'Cycle en cours',runs}]]);
+ const options=new Map([['none',{name:''}],['',{name:'Cycle en cours',runs}]]);
  if(initial)options.set('initial',{name:'Bilan initial',initial});
  for(const archive of (saved.archives??[]).slice().reverse()){
   options.set('archive:'+archive.date,{name:'Cycle du '+new Date(archive.date).toLocaleString('fr',{dateStyle:'short',timeStyle:'short'}),archive,runs:completedPathRuns(archive.visits??[])});
