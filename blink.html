@@ -208,6 +208,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 #reward-levels>.reward-grid .reward-cell{height:auto;min-height:44px;flex-direction:column;gap:1px}
 #reward-levels>.reward-grid .reward-cell small{white-space:nowrap;line-height:1.15;font-variant-numeric:tabular-nums}
 #reward-levels>.reward-grid thead th{padding:0 2px}
+.reward-rules{max-width:480px;margin:12px auto 0;color:#c4bbb1;font-size:.78rem;line-height:1.45;text-align:center}
 </style>
 
 <dialog id="account" aria-labelledby="account-title">
@@ -271,7 +272,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
   <div class="play-setup" id="options">
    <label id="exercise-label" for="exercise">Exercice</label><select id="exercise"><option value="6">Cases d’échec</option><option value="1">Attaque/Défense</option><option value="4">Relier</option><option value="2">Balayer échiquier</option></select>
    <label for="duration">Temps d’exposition</label>
-   <select id="duration"><option value="0" selected>Pièces toujours visibles</option><option value="1000">1 s</option><option value="1500">1,5 s</option><option value="2000">2 s</option><option value="2500">2,5 s</option><option value="3000">3 s</option><option value="3500">3,5 s</option><option value="4000">4 s</option><option value="4500">4,5 s</option><option value="5000">5 s</option><option value="500">0,5 s</option></select>
+   <select id="duration"><option value="0" selected>Pièces visibles</option></select>
   </div>
   <p id="play-step"></p>
   <p id="question" aria-live="polite"></p>
@@ -757,7 +758,7 @@ function levelPicker(){
  const select=get('play-level'),max=mode==='vision'?Math.max(1,completedLevel()):Math.min(10,completedLevel()+1);
  select.replaceChildren();
  for(let n=1;n<=max;n++){const option=document.createElement('option');option.value=String(n);option.textContent='Niveau '+n;select.append(option);}
- select.value=String(sessionLevel);select.hidden=mode==='test';
+ select.value=String(sessionLevel);select.hidden=mode!=='train';
 }
 function flashButton(level,ms) {
  const button=document.createElement('button');
@@ -799,7 +800,7 @@ function levelBank(bank,stage,level){
  const offset=Math.round((ranked.length-width)*(level-1)/(maxLevel-1));
  return ranked.slice(offset,offset+width).map(row=>row.item);
 }
-function start(nextMode, challenge=null) {
+function start(nextMode, challenge=null, selectedExposure=Number(get('duration').value)) {
  stopKingExposure();
  clearTimeout(timer);
  flashChallenge=challenge;
@@ -811,14 +812,12 @@ function start(nextMode, challenge=null) {
  stage=mode==='test'?2:mode==='train'?(flashChallenge?.stage??path.stage):Number(get('exercise').value)||1;
  freeLevel=Math.min(freeLevel,Math.max(1,completedLevel()));
  sessionLevel=mode==='vision'?freeLevel:path.level;levelPicker();
- const allowed=freeTimings(sessionLevel);
- if(mode==='vision'&&!allowed.includes(Number(get('duration').value)))get('duration').value='0';
- seriesExposure=mode==='train'?levelTiming[sessionLevel-1]:Number(get('duration').value)||0;
- if(mode==='test'&&!exposureSteps.includes(seriesExposure)){
-  seriesExposure=0;
-  get('duration').value='0';
- }
- for(const option of get('duration').options)option.hidden=mode==='vision'?!allowed.includes(Number(option.value)):mode==='test'&&!exposureSteps.includes(Number(option.value));
+ const duration=get('duration');
+ const allowed=mode==='vision'?freeTimings(Math.max(1,completedLevel())):exposureSteps;
+ const chosen=allowed.includes(selectedExposure)?selectedExposure:0;
+ duration.replaceChildren(...allowed.map(ms=>new Option(durationName(ms),String(ms))));
+ duration.value=String(chosen);
+ seriesExposure=mode==='train'?levelTiming[sessionLevel-1]:chosen;
  if(stage===6){
   const ranked=kingBank.map(item=>({item,random:Math.random(),seen:saved.seen[item.fen]||0,load:item.moves.length+item.ownChecks.length}));
   const level=sessionLevel;
@@ -1783,7 +1782,14 @@ get('clear').addEventListener('click',()=>{picked=[];if(stage===4)markedTargets=
 get('skip').addEventListener('click',()=>finishAnswer(true));
 get('exercise').addEventListener('change',()=>start('vision'));
 get('play-level').addEventListener('change',()=>{const n=Number(get('play-level').value);if(mode==='train')choosePathLevel(n);else{freeLevel=n;start('vision');}});
-get('duration').addEventListener('change',()=>start(mode));
+get('duration').addEventListener('change',()=>{
+ const ms=Number(get('duration').value);
+ if(mode==='vision'){
+  const required=ms<=1000&&ms>0?10:Math.max(1,levelTiming.indexOf(ms)+1);
+  freeLevel=Math.max(freeLevel,required);
+ }
+ start(mode,null,ms);
+});
 get('vision').addEventListener('click',()=>{if(mode!=='vision')start('vision');});
 get('train').addEventListener('click',()=>{if(mode!=='train')start('train');});
 const knownName=name=>family.players.findIndex(p=>p.name.toLowerCase()===name.toLowerCase());
@@ -1894,10 +1900,16 @@ get('replace-pgn').addEventListener('change',async event=>{
   if(player===saved)status.textContent='Remplacement impossible. '+error.message;
  }finally{input.disabled=addInput.disabled=false;}
 });
+function rewardRules(){
+ const note=document.createElement('p');
+ note.className='reward-rules';
+ note.textContent='Positions exactes sur une série complète. Bronze (1 galon) : 4/6 ou 8/12. Argent (2) : 5/6 ou 11/12. Or (3) : 6/6 ou 12/12, sans faux positif.';
+ return note;
+}
 function medalRank(v){
  if(v.mode!=='vision'||v.total!==(v.stage===6?6:limit))return 0;
  if(v.correct===v.total&&!v.falseCount)return 3;
- if(v.correct/v.total>=.85)return 2;
+ if(v.correct>=(v.stage===6?5:Math.ceil(.85*v.total)))return 2;
  return v.correct/v.total>=.65?1:0;
 }
 function launchReward(run){
@@ -1948,7 +1960,12 @@ function heraldry(stage,level,rank){
  path(shape,rank?'hsl('+hue+' 50% 32%)':'#111',rank?'hsl('+hue+' 65% 70%)':'#747474');
  if(rank){
   const inset=path(shape,'hsl('+hue+' 60% '+(38+rank*6)+'%)');inset.setAttribute('transform','translate(5 4) scale(.75)');
-  for(let n=0;n<rank;n++)path('M13 '+(14+n*5)+'l7 3 7 -3v2l-7 3 -7 -3Z','hsl('+hue+' 72% 83%)');
+  for(let n=0;n<rank;n++){
+   const stripe=path('M16 '+(15+n*3.5)+'l4 1.8 4 -1.8','none','hsl('+hue+' 72% 83%)');
+   stripe.setAttribute('stroke-width','1.15');
+   stripe.setAttribute('stroke-linecap','round');
+   stripe.setAttribute('stroke-linejoin','round');
+  }
  }
  return svg;
 }
@@ -2002,11 +2019,11 @@ function drawRewards(){
    b.append(heraldry(st,rewardLevel,rank));
    if(record){const detail=document.createElement('small');detail.textContent=record;b.append(detail);}
    b.setAttribute('aria-label',exerciseNames[st]+', niveau '+rewardLevel+', '+timing.textContent+', '+(['sans médaille','bronze','argent','or'][rank]));
-   b.disabled=rewardLevel>unlocked;b.onclick=()=>launchReward(()=>{freeLevel=rewardLevel;get('exercise').value=String(st);get('duration').value=String(ms);start('vision');});
+   b.disabled=rewardLevel>unlocked;b.onclick=()=>launchReward(()=>{freeLevel=rewardLevel;get('exercise').value=String(st);start('vision',null,ms);});
    row.insertCell().append(b);
   }
  }
- root.append(table);
+ root.append(table,rewardRules());
 }
 get('open-rewards').addEventListener('click',()=>{rewardLevel=Math.min(sessionLevel,Math.max(1,completedLevel()));drawRewards();get('rewards').showModal();});
 get('open-account').addEventListener('click',()=>get('account').showModal());
@@ -2364,8 +2381,7 @@ function showRewardGallery(){
    for(const rank of (level?[1,2,3]:[0]))group.append(heraldry(stage,level||1,rank));
   }
  }
- const note=document.createElement('p');note.textContent='Bronze · Argent · Or';
- root.replaceChildren(note,table);
+ root.replaceChildren(table,rewardRules());
  dialog.addEventListener('close',()=>location.replace(location.pathname),{once:true});
  dialog.showModal();
 }
