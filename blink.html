@@ -1527,8 +1527,7 @@ function scoreDisplay(correct,total){
  percent.textContent=value+' %';score.append(correct+'/'+total+' · ',percent);
  return score;
 }
-function drawVolumes(visits) {
- const root=get('volume-charts');
+function drawVolumes(visits, root=get('volume-charts'), imported=false) {
  root.replaceChildren();
  if(!visits.length)return;
  const counts={};
@@ -1538,7 +1537,7 @@ function drawVolumes(visits) {
   row.total+=value.total;row.correct+=value.correct;
  }
  const categories={piece:names.slice(1),relative:['Camp joué','Camp adverse'],complexity:['0–19 relations','20–39 relations','40+ relations']};
- const title=document.createElement('h2');title.textContent='Liens repérés / observés';const priorities=[];
+ const title=document.createElement('h2');title.textContent=imported?'Prises concédées / menaces observées':'Liens repérés / observés';const priorities=[];
  const grid=document.createElement('div');grid.className='volume-grid';
  for(const [axis,values] of Object.entries(categories)){
   const group=document.createElement('section');group.className='volume-group';
@@ -1549,7 +1548,7 @@ function drawVolumes(visits) {
    const {total,correct}=counts[volumeKey(value)]??{total:0,correct:0};
    const errors=total-correct;
    const row=document.createElement('div');row.className='volume-row';
-   row.append(value[0].toUpperCase()+value.slice(1)+' · ',total?scoreDisplay(correct,total):'—');
+   row.append(value[0].toUpperCase()+value.slice(1)+' · ',total?(imported?errors+'/'+total:scoreDisplay(correct,total)):'—');
    const track=document.createElement('div');track.className='volume-track';track.setAttribute('aria-hidden','true');
    track.style.width=75*total/max+'%';
    for(const [className,count] of [['volume-correct',correct],['volume-error',errors]]){
@@ -1564,7 +1563,7 @@ function drawVolumes(visits) {
  ['Pièce à travailler','Camp à travailler','Densité à travailler'].forEach((label,i)=>{
   const card=document.createElement('div'),value=document.createElement('strong'),priority=priorities[i];
   value.className='priority-value';
-  if(priority)value.append(priority.value[0].toUpperCase()+priority.value.slice(1)+' · ',scoreDisplay(priority.correct,priority.total));
+  if(priority)value.append(priority.value[0].toUpperCase()+priority.value.slice(1)+' · ',imported?(priority.total-priority.correct)+'/'+priority.total:scoreDisplay(priority.correct,priority.total));
   else value.textContent='—';
   const heading=document.createElement('span');heading.textContent=label;
   card.append(heading,value);
@@ -1622,58 +1621,46 @@ function removeHistory(kind,archive,report){
  if(!persist()){Object.assign(saved,JSON.parse(previous));return;}
  if(kind==='cycle')get('cycle').value='';drawStats();
 }
-function comparisonRuns(cycles){
- const complete=cycles.flatMap(completedPathRuns).filter(run=>run.every(visit=>visit.scoreVersion===2));
- const initial=complete[0];
- if(!initial)return {};
- const signature=run=>pathOrder.map(stage=>[...new Set(run.filter(visit=>visit.stage===stage)
-  .map(visit=>(visit.level??1)+':'+(visit.exposure??0)))].sort().join(',')).join('|');
- const reference=signature(initial);
- return {initial,latest:complete.slice(1).reverse().find(run=>signature(run)===reference)};
-}
-
 function drawStats() {
- const root=get('stats'), cards=get('chart'), cycle=get('cycle');
- const selectedCycle=cycle.value;
- const archives=(saved.archives??[]).map((archive,index)=>({archive,index}));
- const {initial,latest}=comparisonRuns([...archives.map(({archive})=>archive.visits),saved.visits].map(visits=>visits.filter(currentPathVisit)));
- const choices=[['','En cours'],['initial','Bilan initial · Exercices']];
- if(latest)choices.push(['latest','Dernier bilan comparable']);
- if(saved.baseline)choices.push(['pgn','Diagnostic initial · PGN']);
- if(saved.pgnComparison)choices.push(['pgn-comparison','Nouveau diagnostic · PGN']);
- archives.forEach(({archive,index})=>choices.push([String(index),'Cycle '+(index+1)+' · '+new Date(archive.date).toLocaleDateString('fr')]));
- cycle.replaceChildren(...choices.map(([value,label])=>new Option(label,value)));
- cycle.value=choices.some(([value])=>value===selectedCycle)?selectedCycle:'';
+ const root=get('stats'),cards=get('chart'),cycle=get('cycle');
+ const initialView=cycle.value==='initial';
+ cycle.replaceChildren(new Option('Cycle en cours',''),new Option('Bilan initial','initial'));
+ cycle.value=initialView?'initial':'';
  get('progress-filters').hidden=false;
  get('cycle-delete').replaceChildren();
- if(cycle.value==='pgn'||cycle.value==='pgn-comparison'){
-  const report=cycle.value==='pgn'?saved.baseline:saved.pgnComparison;
-  root.replaceChildren();cards.replaceChildren();drawVolumes([]);
-  get('progress-context').textContent='PGN · '+report.games+' parties · '+report.analysed+' analysées.';
-  return;
- }
- const selectedRun=cycle.value==='initial'?initial:cycle.value==='latest'?latest:null;
- const comparison=cycle.value==='initial'||cycle.value==='latest';
- const archive=comparison||cycle.value===''?null:saved.archives[Number(cycle.value)];
- const visits=archive?archive.visits:saved.visits;
- const runs=comparison?(selectedRun?[selectedRun]:[]):completedPathRuns(archive?visits:visits.filter(currentPathVisit));
- const free=comparison?[]:visits.filter(visit=>isStatsSession(visit,'vision')&&pathOrder.includes(visit.stage));
- const viewMode=comparison?'train':statsMode;
+ root.replaceChildren();
+ cards.replaceChildren();
+ const visits=saved.visits;
+ const initial=initialView?[...(saved.archives??[]).map(archive=>archive.visits),visits]
+  .flatMap(rows=>completedPathRuns(rows.filter(currentPathVisit)))
+  .find(run=>run.every(visit=>visit.scoreVersion===2)):null;
+ const runs=initialView?(initial?[initial]:[]):completedPathRuns(visits.filter(currentPathVisit));
+ const free=initialView?[]:visits.filter(visit=>isStatsSession(visit,'vision')&&pathOrder.includes(visit.stage));
+ const viewMode=initialView?'train':statsMode;
  const pathReports=viewMode==='vision'?[]:runs.flat();
  const freeReports=viewMode==='train'?[]:free;
- root.replaceChildren();cards.replaceChildren();
- get('progress-context').textContent=comparison
-  ? selectedRun?'Niveau '+(selectedRun[0].level??1)+' · '+new Date(selectedRun.at(-1).date).toLocaleDateString('fr'):'Termine les quatre exercices d’un parcours pour obtenir ton bilan initial.'
+ const pgn=initialView?(saved.pgnComparison??saved.baseline):null;
+ get('progress-context').textContent=initial
+  ? 'Parcours de référence · Niveau '+(initial[0].level??1)+' · '+new Date(initial.at(-1).date).toLocaleDateString('fr')
   : '';
  drawVolumes([...pathReports,...freeReports]);
- if(archive){
-  const remove=document.createElement('button');remove.type='button';remove.textContent='×';
-  remove.className='history-x';remove.title='Supprimer ce cycle archivé';remove.setAttribute('aria-label',remove.title);
-  remove.onclick=()=>removeHistory('cycle',archive);get('cycle-delete').append(remove);
+ if(pgn){
+  const summary=document.createElement('p');
+  summary.textContent='Parties Lichess · '+pgn.games+' parties · '+pgn.analysed+' analysées';
+  root.append(summary);
+  if(pgn.axes&&Object.keys(pgn.axes).length){
+   const details=document.createElement('div');
+   drawVolumes([{scoreVersion:2,axes:pgn.axes}],details,true);
+   root.append(details);
+  }else{
+   const empty=document.createElement('p');
+   empty.textContent='Aucune prise exploitable dans ce bilan PGN.';
+   root.append(empty);
+  }
  }
  if(viewMode!=='vision'){
   const summary=document.createElement('section');summary.className='stats-summary';
-  const title=document.createElement('h3');title.textContent=comparison?(cycle.value==='initial'?'Bilan initial':'Dernier bilan comparable'):'Parcours · Bilan général';
+  const title=document.createElement('h3');title.textContent=initialView?'Bilan initial · Parcours':'Parcours · Bilan général';
   const body=document.createElement('p');
   body.textContent=runs.length?runs.length+' parcours complets · '+accuracySummary(pathReports):'Aucun parcours complet. Termine les quatre étapes pour obtenir un bilan.';
   summary.append(title,body);cards.append(summary);
@@ -1693,7 +1680,7 @@ function drawStats() {
    if(last){
     const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.className='history-x';
     remove.title='Supprimer l’historique de '+exerciseNames[stage];remove.setAttribute('aria-label',remove.title);
-    remove.onclick=()=>removeHistory('free',archive,stage);footer.append(remove);
+    remove.onclick=()=>removeHistory('free',null,stage);footer.append(remove);
    }
    block.append(title,score,footer);blocks.append(block);
   }
