@@ -83,6 +83,11 @@ main{width:100%;box-sizing:border-box}
 #account .account-heading{position:relative;display:grid;place-items:center;min-height:42px;padding-inline:5.5rem;margin-bottom:14px}
 #account .account-heading form{position:absolute;right:0;margin:0}
 .account-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#account.account-compact{width:min(380px,calc(100% - 32px))}
+#account.account-compact .account-grid{grid-template-columns:minmax(0,1fr)}
+#account.account-compact .account-group>form{width:min(100%,280px)}
+#account.account-compact .account-field input{width:100%;box-sizing:border-box}
+#account #sync-status:empty{display:none}
 .account-group{display:grid;justify-items:center;align-content:start;gap:8px;min-width:0;padding:12px;border:1px solid #51483f;border-radius:6px}
 .account-group h3{font-size:1rem;margin:0 0 3px}
 .account-field{display:grid;justify-items:center;gap:5px;width:100%;font-size:.875rem;color:#e4dfd7}
@@ -220,7 +225,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 #sync-login-form{display:grid;gap:8px}#sync-login-form[hidden]{display:none}#sync-switch,#forgot-password{background:transparent;border-color:transparent;text-decoration:underline}
 </style>
 
-<dialog id="account" aria-labelledby="account-title">
+<dialog id="account" class="account-compact" aria-labelledby="account-title">
  <div class="account-heading"><h2 id="account-title">Mon compte</h2><form method="dialog"><button>Fermer</button></form></div>
  <div class="account-grid">
   <section class="account-group" aria-labelledby="sync-heading">
@@ -420,6 +425,7 @@ function refreshProfiles() {
  updateAccountControls();
  get('open-account').textContent=saved===guest?'Se connecter':saved.name;
  get('pgn-identity').value=saved===guest?'':(saved.pgnIdentity??saved.name);
+ get('account').classList.toggle('account-compact',saved===guest);
  const accountGroup=get('sync-login-form').closest('.account-group');
  for(const node of document.querySelectorAll('#account .account-group'))node.hidden=node!==accountGroup&&saved===guest;
  get('cycle').value='';
