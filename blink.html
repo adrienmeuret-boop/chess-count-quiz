@@ -1604,39 +1604,61 @@ function removeHistory(kind,archive,report){
  if(!persist()){Object.assign(saved,JSON.parse(previous));return;}
  if(kind==='cycle')get('cycle').value='';drawStats();
 }
+function comparisonRuns(cycles){
+ const complete=cycles.flatMap(completedPathRuns).filter(run=>run.every(visit=>visit.scoreVersion===2));
+ const initial=complete[0];
+ if(!initial)return {};
+ const signature=run=>pathOrder.map(stage=>[...new Set(run.filter(visit=>visit.stage===stage)
+  .map(visit=>(visit.level??1)+':'+(visit.exposure??0)))].sort().join(',')).join('|');
+ const reference=signature(initial);
+ return {initial,latest:complete.slice(1).reverse().find(run=>signature(run)===reference)};
+}
+
 function drawStats() {
  const root=get('stats'), cards=get('chart'), cycle=get('cycle');
  const selectedCycle=cycle.value;
  const archives=(saved.archives??[]).map((archive,index)=>({archive,index}));
- cycle.replaceChildren();
- for(const [value,label] of [['','En cours'],...(saved.baseline?[['initial','Bilan initial · PGN']]:[]),...archives.map(({archive,index})=>[String(index),(!saved.baseline&&index===0?'Bilan initial · ':'')+'Cycle '+(index+1)+' · '+new Date(archive.date).toLocaleDateString('fr')])]){
-  const option=document.createElement('option');option.value=value;option.textContent=label;cycle.append(option);
+ const {initial,latest}=comparisonRuns([...archives.map(({archive})=>archive.visits),saved.visits]);
+ const choices=[['','En cours'],['initial','Bilan initial · Exercices']];
+ if(latest)choices.push(['latest','Dernier bilan comparable']);
+ if(saved.baseline)choices.push(['pgn','Diagnostic · PGN']);
+ archives.forEach(({archive,index})=>choices.push([String(index),'Cycle '+(index+1)+' · '+new Date(archive.date).toLocaleDateString('fr')]));
+ cycle.replaceChildren(...choices.map(([value,label])=>new Option(label,value)));
+ cycle.value=choices.some(([value])=>value===selectedCycle)?selectedCycle:'';
+ get('progress-filters').hidden=false;
+ get('cycle-delete').replaceChildren();
+ if(cycle.value==='pgn'){
+  root.replaceChildren();cards.replaceChildren();drawVolumes([]);
+  get('progress-context').textContent='PGN · '+saved.baseline.games+' parties · '+saved.baseline.analysed+' analysées. Le détail des prises est disponible dans Mon compte lorsque le diagnostic est disponible.';
+  return;
  }
- cycle.value=selectedCycle==='initial'&&saved.baseline?'initial':archives.some(({index})=>String(index)===selectedCycle)?selectedCycle:'';
- get('progress-filters').hidden=!archives.length&&!saved.baseline;get('cycle-delete').replaceChildren();
- if(cycle.value==='initial'){root.replaceChildren();cards.replaceChildren();drawVolumes([{scoreVersion:2,axes:saved.baseline.axes}]);get('progress-context').textContent='PGN · '+saved.baseline.games+' parties · '+saved.baseline.analysed+' analysées · captures adverses non défendues avant le coup.';return;}
- const archive=cycle.value===''?null:saved.archives[Number(cycle.value)];
+ const selectedRun=cycle.value==='initial'?initial:cycle.value==='latest'?latest:null;
+ const comparison=cycle.value==='initial'||cycle.value==='latest';
+ const archive=comparison||cycle.value===''?null:saved.archives[Number(cycle.value)];
  const visits=archive?archive.visits:saved.visits;
- const runs=completedPathRuns(visits);
- const free=visits.filter(visit=>isStatsSession(visit,'vision')&&pathOrder.includes(visit.stage));
- const pathReports=statsMode==='vision'?[]:runs.flat();
- const freeReports=statsMode==='train'?[]:free;
+ const runs=comparison?(selectedRun?[selectedRun]:[]):completedPathRuns(visits);
+ const free=comparison?[]:visits.filter(visit=>isStatsSession(visit,'vision')&&pathOrder.includes(visit.stage));
+ const viewMode=comparison?'train':statsMode;
+ const pathReports=viewMode==='vision'?[]:runs.flat();
+ const freeReports=viewMode==='train'?[]:free;
  root.replaceChildren();cards.replaceChildren();
- get('progress-context').textContent='';
+ get('progress-context').textContent=comparison
+  ? selectedRun?'Niveau '+(selectedRun[0].level??1)+' · '+new Date(selectedRun.at(-1).date).toLocaleDateString('fr'):'Termine les quatre exercices d’un parcours pour obtenir ton bilan initial.'
+  : '';
  drawVolumes([...pathReports,...freeReports]);
  if(archive){
   const remove=document.createElement('button');remove.type='button';remove.textContent='×';
   remove.className='history-x';remove.title='Supprimer ce cycle archivé';remove.setAttribute('aria-label',remove.title);
   remove.onclick=()=>removeHistory('cycle',archive);get('cycle-delete').append(remove);
  }
- if(statsMode!=='vision'){
+ if(viewMode!=='vision'){
   const summary=document.createElement('section');summary.className='stats-summary';
-  const title=document.createElement('h3');title.textContent='Parcours · Bilan général';
+  const title=document.createElement('h3');title.textContent=comparison?(cycle.value==='initial'?'Bilan initial':'Dernier bilan comparable'):'Parcours · Bilan général';
   const body=document.createElement('p');
   body.textContent=runs.length?runs.length+' parcours complets · '+accuracySummary(pathReports):'Aucun parcours complet. Termine les quatre étapes pour obtenir un bilan.';
   summary.append(title,body);cards.append(summary);
  }
- if(statsMode!=='train'){
+ if(viewMode!=='train'){
   const title=document.createElement('h2');title.textContent='Jeu libre';root.append(title);
   const blocks=document.createElement('div');blocks.className='free-stats';
   for(const stage of pathOrder){
