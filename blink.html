@@ -218,6 +218,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
    <label class="account-field" for="bank">Banque active<select id="bank"><option value="base">Banque d’origine</option><option value="personal">Mes parties</option></select></label>
    <label class="account-field" for="pgn-identity">Pseudo dans le PGN (obligatoire)<input id="pgn-identity" required maxlength="64"></label>
    <label class="account-field" for="pgn">Ajouter un PGN<input type="file" id="pgn" accept=".pgn,text/plain,application/x-chess-pgn"></label>
+   <label class="account-field" for="replace-pgn">Remplacer le PGN et recalculer le diagnostic<input type="file" id="replace-pgn" accept=".pgn,text/plain,application/x-chess-pgn"></label>
   </section>
   <section class="account-group" aria-labelledby="account-backup-heading">
    <h3 id="account-backup-heading">Sauvegarde du profil</h3>
@@ -1798,6 +1799,35 @@ get('pgn').addEventListener('change',async event=>{
    (stats.remaining ? ' Limite de 250 parties par import.' : '')+(stats.audited<50?' Diagnostic : importe 50 parties analysées par Lichess, avec évaluations et annotations PGN, et vérifie ton pseudo.':'')+(stats.added ? '' : ' Aucune nouvelle capture à relation unique trouvée.');
  } catch(error) { get('profile-status').textContent='Import PGN impossible. '+error.message; }
  finally { event.target.value=''; get('pgn').disabled=false; }
+});
+get('replace-pgn').addEventListener('change',async event=>{
+ const input=event.currentTarget,file=input.files[0],player=saved;
+ input.value='';
+ if(!file||player===guest)return;
+ if(!window.confirm('Remplacer la banque personnelle et le diagnostic PGN de '+player.name+' ? Les séances et le bilan initial des exercices seront conservés.'))return;
+ const addInput=get('pgn'),status=get('profile-status');
+ input.disabled=addInput.disabled=true;
+ status.textContent='Lecture du PGN…';
+ try{
+  const candidate={name:player.name,bank:[],useBank:false};
+  const report=await addPGN(file,candidate,player.name);
+  const previous={bank:player.bank,useBank:player.useBank,baseline:player.baseline,diagnostic:player.diagnostic};
+  Object.assign(player,{
+   bank:candidate.bank,useBank:candidate.bank.length>0,diagnostic:candidate.diagnostic,
+   baseline:{games:report.matched,analysed:report.audited,axes:report.baseline}
+  });
+  if(!persist()){
+   Object.assign(player,previous);
+   throw Error('Enregistrement local indisponible.');
+  }
+  if(player===saved){
+   refreshProfiles();
+   start(mode);
+   status.textContent='PGN remplacé · '+report.matched+' parties du profil · '+report.audited+' analysées · '+candidate.bank.length+' positions.';
+  }
+ }catch(error){
+  if(player===saved)status.textContent='Remplacement impossible. '+error.message;
+ }finally{input.disabled=addInput.disabled=false;}
 });
 function medalRank(v){
  if(v.mode!=='vision'||v.total!==(v.stage===6?6:limit))return 0;
