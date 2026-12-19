@@ -212,6 +212,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
    <label id="first-file" class="account-field">PGN facultatif · 50 parties minimum pour le bilan initial<input type="file" id="signup-pgn"></label>
    <button id="login-submit">Se connecter</button></form>
    <button id="logout" type="button" hidden>Se déconnecter</button>
+   <button id="delete-profile" type="button" hidden>Supprimer ce profil</button>
   </section>
   <section class="account-group" aria-labelledby="account-bank-heading">
    <h3 id="account-bank-heading">Banque de parties</h3>
@@ -349,7 +350,7 @@ const blankProfile = name => ({name,seen:{},visits:[],testOffset:0,bank:[],useBa
 let family = {active:0,players:[blankProfile('Mon profil')]};
 try {
  const stored = JSON.parse(localStorage.getItem(profilesKey));
- if (stored?.players?.length) family = stored;
+ if (Array.isArray(stored?.players)) family = stored;
  else Object.assign(family.players[0], JSON.parse(localStorage.getItem(key)) ?? {});
 } catch {}
 const guest=family.guest??(family.players[0]?.name==='Mon profil'&&!family.players[0].pinHash?structuredClone(family.players[0]):blankProfile('Invité'));family.guest=guest;
@@ -380,7 +381,7 @@ function persist() {
 
 function refreshProfiles() {
  get('open-account').textContent=saved===guest?'Se connecter':saved.name;
- get('login-form').hidden=saved!==guest;get('logout').hidden=saved===guest;
+ get('login-form').hidden=saved!==guest;get('logout').hidden=saved===guest;get('delete-profile').hidden=saved===guest;
  get('pgn-identity').value=saved===guest?'':(saved.pgnIdentity??saved.name);
  for(const node of document.querySelectorAll('#account .account-group'))if(!node.contains(get('login-form')))node.hidden=saved===guest&&!node.contains(get('archive-cycle'));
  get('cycle').value='';
@@ -1777,6 +1778,26 @@ get('login-form').onsubmit=async event=>{
  }catch(e){get('profile-status').textContent=e.message;}finally{get('login-submit').disabled=false;}
 };
 get('logout').onclick=()=>{get('first-file').hidden=false;saved=guest;family.active=-1;refreshProfiles();start('train');get('account').close();};
+get('delete-profile').onclick=()=>{
+ const index=family.players.indexOf(saved);
+ if(saved===guest||index<0)return;
+ if(!window.confirm('Supprimer définitivement le profil « '+saved.name+' », ses statistiques, ses récompenses et sa banque de positions ?'))return;
+ const previousPlayers=family.players,previousActive=family.active;
+ family.players=family.players.filter((_,position)=>position!==index);
+ family.active=-1;
+ if(!persist()){
+  family.players=previousPlayers;
+  family.active=previousActive;
+  get('profile-status').textContent='Suppression impossible : enregistrement local indisponible.';
+  return;
+ }
+ saved=guest;
+ get('login-form').reset();
+ get('first-file').hidden=false;
+ refreshProfiles();
+ start('train');
+ get('profile-status').textContent='Profil supprimé. Tu peux en créer un nouveau.';
+};
 get('bank').addEventListener('change',event=>{
  const personal=event.target.value==='personal';
  saved.useBank=personal && Boolean(saved.bank.length);
