@@ -530,7 +530,7 @@ function freeCaptures(board) {
 }
 
 function mainlineAnnotations(pgn, moves) {
- const marked = new Set(),mistakes=new Set();
+ const marked = new Set(),mistakes=new Set(),bestMoves=new Map();
  let depth=0, ply=-1, analysed=false;
  const body=pgn.replace(/^\s*\[[^\r\n]*\]\s*$/gm,'');
  for(const match of body.matchAll(/\{[^}]*\}|;[^\n]*|[()]|\$\d+|[!?]+|[^\s{}();$!?]+/g)) {
@@ -542,6 +542,8 @@ function mainlineAnnotations(pgn, moves) {
    if(/\[%eval\s+(?:[+-]?\d+(?:\.\d+)?|#[+-]?\d+)\s*\]/i.test(token)) analysed=true;
    if(ply>=0 && /\bBlunder[.!?,]?\s/i.test(token)) marked.add(ply);
    if(ply>=0 && /\bMistake[.!?,]?\s/i.test(token)) mistakes.add(ply);
+   const best=/\b(?:Blunder|Mistake)[.!?,]?\s+(\S+)\s+was best\b/i.exec(token);
+   if(ply>=0&&best)bestMoves.set(ply,best[1]);
    continue;
   }
   if(ply>=0 && (token==='$4'||token==='??')) {marked.add(ply);continue;}
@@ -549,7 +551,7 @@ function mainlineAnnotations(pgn, moves) {
   const san=token.replace(/^\d+\.+/,'').replace(/0/g,'O');
   if(san && moves[ply+1]?.san.replace(/[+#]$/,'')===san.replace(/[+#]$/,'')) ply++;
  }
- return {analysed:analysed||marked.size>0||mistakes.size>0,marked,mistakes};
+ return {analysed:analysed||marked.size>0||mistakes.size>0,marked,mistakes,bestMoves};
 }
 
 function auditGame(moves, side, Chess, audit, annotations) {
@@ -557,36 +559,54 @@ function auditGame(moves, side, Chess, audit, annotations) {
  audit.games++;
  for(const i of annotations.marked)if(moves[i]?.color===side)audit.blunders++;
  for(const i of annotations.mistakes)if(!annotations.marked.has(i)&&moves[i]?.color===side)audit.mistakes++;
- for(let i=0;i+1<moves.length;i++) {
-  const move=moves[i], reply=moves[i+1];
-  if(move.color!==side) continue;
+ const addAxis=(key,missed)=>{
+  const entry=audit.axes[key]??={total:0,correct:0};
+  entry.total++;
+  if(!missed)entry.correct++;
+ };
+ const recordPosition=(fen,captures,camp)=>{
+  if(!captures.length)return;
+  const item={fen:fen.split(' ')[0],white:side==='w'};
+  const first=captures[0].cap;
+  const {complexity}=exerciseAxes(item,[first.from,first.to]);
+  for(const {cap,missed} of captures){
+   addAxis('piece|'+names[' pnbrqk'.indexOf(cap.piece)],missed);
+   addAxis('relative|'+camp,missed);
+   addAxis('complexity|'+complexity,missed);
+  }
+ };
+ const motifRow=key=>audit.counts[key]??={opportunities:0,missed:0,newlyAllowed:0};
+ const sameCapture=(a,b)=>a.from===b.from&&a.to===b.to&&a.captured===b.captured;
+ const normalSan=san=>san?.replace(/[+#]+$/,'');
+ for(let i=0;i<moves.length;i++){
+  const move=moves[i],reply=moves[i+1];
+  if(move.color!==side)continue;
+  const flagged=annotations.marked.has(i)||annotations.mistakes.has(i);
   const before=new Chess(move.before);
-  if(before.isCheck()) continue;
+  if(!before.isCheck()){
+   const best=normalSan(annotations.bestMoves.get(i));
+   const own=freeCaptures(before).map(cap=>({
+    cap,missed:flagged&&Boolean(best)&&normalSan(cap.san)===best&&!sameCapture(cap,move)
+   }));
+   recordPosition(move.before,own,'Camp joué');
+  }
+  if(!reply)continue;
+  const punished=flagged&&'pnbrq'.includes(reply.captured??'')&&
+   !new Chess(reply.after).moves({verbose:true}).some(m=>m.captured&&m.to===reply.to);
   const fen=move.before.split(' ');
   fen[1]=reply.color;
   fen[3]='-';
-  const prior=freeCaptures(new Chess(fen.join(' ')));
-  const existing = cap => cap.from!==move.to && cap.to!==move.to;
-  const opportunities=new Set(prior.filter(existing).map(cap=>motif(cap.piece,cap.from,cap.to)));
-  const row=key=>audit.counts[key]??=( {opportunities:0,missed:0,newlyAllowed:0} );
-  for(const key of opportunities) row(key).opportunities++;
-  const hanging=prior.filter(existing);
-  if(hanging.length){
-   const item={fen:move.before.split(' ')[0],white:side==='w'};
-   const unrecaptured=annotations.marked.has(i)&&reply.captured&&!new Chess(reply.after).moves({verbose:true}).some(m=>m.captured&&m.to===reply.to);
-   for(const cap of hanging){
-    const axes=exerciseAxes(item,[cap.from,cap.to]);const missed=unrecaptured&&cap.from===reply.from&&cap.to===reply.to;
-    for(const key of ['piece|'+axes.piece,'relative|Camp adverse','complexity|'+axes.complexity]){
-     const row=audit.axes[key]??={total:0,correct:0};row.total++;if(!missed)row.correct++;
-    }
-   }
+  const threats=before.isCheck()?[]:freeCaptures(new Chess(fen.join(' ')));
+  const prior=punished&&reply.to!==move.to?threats.find(cap=>sameCapture(cap,reply)):null;
+  const keys=new Set(threats.map(cap=>motif(cap.piece,cap.from,cap.to)));
+  for(const key of keys)motifRow(key).opportunities++;
+  recordPosition(move.before,threats.map(cap=>({cap,missed:cap===prior})),'Camp adverse');
+  if(prior)motifRow(motif(prior.piece,prior.from,prior.to)).missed++;
+  else if(punished){
+   const row=motifRow(motif(reply.piece,reply.from,reply.to));
+   row.newlyAllowed++;
+   recordPosition(move.after,[{cap:reply,missed:true}],'Camp adverse');
   }
-  if(!annotations.marked.has(i)||!reply.captured||!'pnbrq'.includes(reply.captured)) continue;
-  const after=new Chess(reply.after);
-  if(after.moves({verbose:true}).some(m=>m.captured && m.to===reply.to)) continue;
-  const key=motif(reply.piece,reply.from,reply.to);
-  if(prior.some(cap=>existing(cap)&&cap.from===reply.from&&cap.to===reply.to)) row(key).missed++;
-  else row(key).newlyAllowed++;
  }
 }
 
@@ -1505,7 +1525,7 @@ function drawVolumes(visits, root=get('volume-charts'), imported=false) {
   row.total+=value.total;row.correct+=value.correct;
  }
  const categories={piece:names.slice(1),relative:['Camp joué','Camp adverse'],complexity:['0–19 relations','20–39 relations','40+ relations']};
- const title=document.createElement('h2');title.textContent=imported?'Prises concédées / menaces observées':'Liens repérés / observés';const priorities=[];
+ const title=document.createElement('h2');title.textContent=imported?'Prises manquées ou concédées / occasions observées':'Liens repérés / observés';const priorities=[];
  const grid=document.createElement('div');grid.className='volume-grid';
  for(const [axis,values] of Object.entries(categories)){
   const group=document.createElement('section');group.className='volume-group';
