@@ -169,7 +169,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .sq[data-light]:not([data-light="0"]) .coord{color:#302839;text-shadow:0 0 2px #fff}
 #feedback{white-space:pre-line}
 .level-status{display:flex;gap:.5rem;align-items:center;margin-bottom:6px}.level-status #status{margin:0;min-width:0}.level-status select{width:auto;padding:3px 5px;font-size:.85rem}
-#path-map{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:1fr}#path-map li{white-space:normal;display:grid;align-content:center}
+#path-map{grid-template-columns:minmax(0,1fr) minmax(max-content,1fr);grid-auto-rows:1fr}#path-map li{white-space:normal;display:grid;align-content:center}
 .badge-levels{grid-template-columns:repeat(10,minmax(0,1fr));gap:3px}
 .level-badge{padding:6px 0;min-width:0;text-align:center}
 .reward-grid{table-layout:fixed}.reward-grid td{min-width:0}.reward-grid thead th,.reward-grid thead th:nth-child(2){white-space:pre-line;line-height:1.1}.reward-grid .reward-cell{width:100%;height:36px;min-height:0;padding:1px 2px;display:flex;align-items:center;justify-content:center;gap:2px}.reward-grid .shield{height:18px;width:17px;font-size:11px}.reward-grid th:first-child{width:13%}
@@ -187,8 +187,10 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
  .assessment-history li>.history-x,#cycle-delete .history-x{width:30px;min-width:30px;height:30px;flex:0 0 30px;padding:0;text-align:center}.progress-controls label:has(#cycle){display:flex;align-items:center;gap:6px}.history-controls{margin-top:12px}.reward-grid thead th{overflow-wrap:normal}
  #account [hidden]{display:none!important}#profile-setup,#password-recovery{display:grid;gap:8px}#cycle-delete:empty,.history-controls:empty{display:none}
 #path-map li{display:block;align-content:center;padding:3px 6px;line-height:1.15}
-#path-map li.attack-step.path-done{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:4px}
-#path-map .stage-check{white-space:nowrap}
+#path-map li.attack-step{white-space:nowrap;overflow-wrap:normal}
+#path-map li.attack-step.path-done{display:flex;align-items:center;gap:4px}
+#path-map .stage-check{flex:none}
+@media(max-width:360px){#path-map li.attack-step{padding-inline:4px;font-size:.75rem}}
 .prompt-king{height:1em;width:1em;vertical-align:-.13em}
 .badge-levels{width:100%;box-sizing:border-box;justify-items:center;align-items:start}
 .badge-levels .level-badge{box-sizing:border-box;width:100%;max-width:34px;min-height:0;height:auto;aspect-ratio:3/4;padding:1px 0 4px;line-height:1}
@@ -1309,8 +1311,8 @@ function drawPathMap() {
   if(current)item.setAttribute('aria-current','step');
   if(done)item.className='path-done';
   const label=String(index+1)+' · '+exerciseNames[exercise];
+  if(exercise===1)item.classList.add('attack-step');
   if(exercise===1&&done){
-   item.classList.add('attack-step');
    const name=document.createElement('span'),check=document.createElement('span');
    name.textContent=label;
    check.className='stage-check';
