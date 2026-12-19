@@ -180,7 +180,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
  .prompt-king{background:none;border:0;border-radius:0;margin:0 .12em;height:1.28em;width:1.28em;vertical-align:-.22em}
 .badge-levels .level-badge:disabled{opacity:1}.ornaments{display:block;font-size:.57rem;line-height:1}.reward-grid thead th span{white-space:nowrap}.history-controls{margin-block:12px}.assessment-history li{margin-block:6px}.history-x{width:30px;height:30px;flex:none;padding:0;line-height:1}.progress-controls{align-items:center}
  .assessment-history li>.history-x,#cycle-delete .history-x{width:30px;min-width:30px;height:30px;flex:0 0 30px;padding:0;text-align:center}.progress-controls label:has(#cycle){display:flex;align-items:center;gap:6px}.history-controls{margin-top:12px}.reward-grid thead th{overflow-wrap:normal}
- #account [hidden]{display:none!important}#login-form{display:grid;gap:8px}#cycle-delete:empty,.history-controls:empty{display:none}
+ #account [hidden]{display:none!important}#profile-setup,#password-recovery{display:grid;gap:8px}#cycle-delete:empty,.history-controls:empty{display:none}
 #path-map li{display:block;align-content:center;padding:3px 6px;line-height:1.15}
 #path-map li.attack-step{white-space:nowrap;overflow-wrap:normal}
 .prompt-king{height:1em;width:1em;vertical-align:-.13em}
@@ -217,7 +217,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 #reward-levels>.reward-grid .reward-cell small{white-space:nowrap;line-height:1.15;font-variant-numeric:tabular-nums}
 #reward-levels>.reward-grid thead th{padding:0 2px}
 .reward-rules{max-width:480px;margin:12px auto 0;color:#c4bbb1;font-size:clamp(.58rem,2.65vw,.78rem);line-height:1.45;text-align:center;white-space:nowrap}
-#sync-login-form{display:grid;gap:8px}#sync-login-form[hidden]{display:none}#sync-switch{background:transparent;border-color:transparent;text-decoration:underline}
+#sync-login-form{display:grid;gap:8px}#sync-login-form[hidden]{display:none}#sync-switch,#forgot-password{background:transparent;border-color:transparent;text-decoration:underline}
 </style>
 
 <dialog id="account" aria-labelledby="account-title">
@@ -230,19 +230,19 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
     <label class="account-field">Mot de passe<input id="sync-password" type="password" autocomplete="current-password" required></label>
     <button id="sync-submit" type="submit">Se connecter</button>
     <button id="sync-switch" type="button">Créer un compte</button>
+    <button id="forgot-password" type="button">Mot de passe oublié</button>
    </form>
-   <button id="sync-profile" type="button" hidden>Synchroniser ce profil</button>
-   <button id="sync-sign-out" type="button" hidden>Déconnecter le compte Blink</button>
+   <form id="profile-setup" hidden>
+    <label class="account-field">Pseudo Lichess<input id="nickname" required maxlength="32"></label>
+    <button type="submit">Démarrer</button>
+   </form>
+   <form id="password-recovery" hidden>
+    <label class="account-field">Nouveau mot de passe<input id="new-password" type="password" minlength="6" autocomplete="new-password" required></label>
+    <button type="submit">Enregistrer le mot de passe</button>
+   </form>
+   <button id="sync-profile" type="button" hidden>Réessayer la synchronisation</button>
+   <button id="sync-sign-out" type="button" hidden>Se déconnecter</button>
    <p id="sync-status" role="status"></p>
-  </section>
-  <section class="account-group" aria-labelledby="account-profile-heading">
-   <h3 id="account-profile-heading">Profil sur cet appareil</h3>
-   <form id="login-form"><label class="account-field">Pseudo Lichess<input id="nickname" required maxlength="32" autocomplete="username"></label>
-   <label class="account-field">Code à trois chiffres<input id="pin" type="password" inputmode="numeric" pattern="[0-9]{2,3}" maxlength="3" required autocomplete="off"></label>
-   <label id="first-file" class="account-field">PGN facultatif · 50 parties minimum pour le bilan initial<input type="file" id="signup-pgn"></label>
-   <button id="login-submit">Se connecter</button></form>
-   <button id="logout" type="button" hidden>Se déconnecter</button>
-   <button id="delete-profile" type="button" hidden>Supprimer ce profil</button>
   </section>
   <section class="account-group" aria-labelledby="account-bank-heading">
    <h3 id="account-bank-heading">Banque de parties</h3>
@@ -405,16 +405,23 @@ let inputDevices=new Set();
 let task, seriesExposure, stage, focusIndex, markedTargets, markedLinks, reviewAnswer, flashChallenge, reviewFocus, pathResult;
 let mode = 'train', queue, current, phase, picked, results, started, timer, shown;
 function persist() {
- try { localStorage.setItem(profilesKey,JSON.stringify(family)); if(saved!==guest)queueCloudSave(saved); return true; }
+ try {
+  if(saved===guest)localStorage.setItem(profilesKey,JSON.stringify(family));
+  else{
+   localStorage.setItem(accountCacheKey(syncUser),JSON.stringify(saved));
+   queueCloudSave(saved);
+  }
+  return true;
+ }
  catch { get('profile-status').textContent = 'Enregistrement local indisponible. Exporte ton profil pour garder tes données.'; return false; }
 }
 
 function refreshProfiles() {
- get('sync-profile').hidden=!syncUser||saved===guest;
+ updateAccountControls();
  get('open-account').textContent=saved===guest?'Se connecter':saved.name;
- get('login-form').hidden=saved!==guest;get('logout').hidden=saved===guest;get('delete-profile').hidden=saved===guest;
  get('pgn-identity').value=saved===guest?'':(saved.pgnIdentity??saved.name);
- for(const node of document.querySelectorAll('#account .account-group'))if(!node.contains(get('login-form')))node.hidden=saved===guest&&!node.contains(get('archive-cycle'))&&!node.contains(get('sync-login-form'));
+ const accountGroup=get('sync-login-form').closest('.account-group');
+ for(const node of document.querySelectorAll('#account .account-group'))node.hidden=node!==accountGroup&&saved===guest;
  get('cycle').value='';
  get('cycle-status').textContent='';
  get('bank').value = saved.useBank && saved.bank.length ? 'personal' : 'base';
@@ -424,11 +431,9 @@ function refreshProfiles() {
   : saved.bank.length?saved.bank.length+' positions dans ta banque.':'Ta banque personnelle est vide.';
 }
 
-function activateProfile(index) {
- family.active = index;
- saved = family.players[index];
+function activateProfile(profile) {
+ saved=profile;
  refreshProfiles();
- persist();
  start('train');
 }
 
@@ -1820,18 +1825,26 @@ get('duration').addEventListener('change',()=>{
 });
 get('vision').addEventListener('click',()=>{if(mode!=='vision')start('vision');});
 get('train').addEventListener('click',()=>{if(mode!=='train')start('train');});
-const knownName=name=>family.players.findIndex(p=>p.name.toLowerCase()===name.toLowerCase());
-get('nickname').oninput=()=>{const p=family.players[knownName(get('nickname').value.trim())];get('first-file').hidden=!!p?.pinHash;};
-async function pinDigest(name,pin){
- const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('blink-local:'+name.toLowerCase()+':'+pin));
- return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
-}
 const syncUrl='https://xfrgelmcutjrcbjpwfve.supabase.co';
 const syncKey='sb_publishable_3gxlMEBbCAQqPdPRWskXhw_GDkJpNnI';
-let syncClientPromise,syncUser=null;
-const syncLinks=new Map();
-const syncKeyFor=profile=>profile.name.trim().toLowerCase();
-function syncStatus(message){get('sync-status').textContent=message;}
+const accountReturnUrl=location.origin+location.pathname;
+const accountCacheKey=owner=>'blink-account-profile:'+owner;
+let syncClientPromise,syncUser=null,syncLink=null,profileLoad;
+let canCreateProfile=false,syncNeedsRetry=false,creatingBlinkAccount=false;
+let recoveringPassword=new URLSearchParams(location.hash.slice(1)).get('type')==='recovery';
+
+function updateAccountControls(){
+ get('sync-login-form').hidden=Boolean(syncUser)||recoveringPassword;
+ get('sync-sign-out').hidden=!syncUser;
+ get('profile-setup').hidden=!syncUser||!canCreateProfile||recoveringPassword;
+ get('password-recovery').hidden=!syncUser||!recoveringPassword;
+ get('sync-profile').hidden=!syncUser||!syncNeedsRetry||recoveringPassword;
+}
+function syncStatus(message,retry=false){
+ get('sync-status').textContent=message;
+ syncNeedsRetry=retry;
+ updateAccountControls();
+}
 function syncClient(){
  if(!syncClientPromise){
   syncClientPromise=import('https://esm.sh/@supabase/supabase-js@2')
@@ -1840,14 +1853,6 @@ function syncClient(){
  }
  return syncClientPromise;
 }
-function setSyncSession(session){
- const next=session?.user?.id??null;
- if(syncUser!==next)syncLinks.clear();
- syncUser=next;
- get('sync-login-form').hidden=Boolean(syncUser);
- get('sync-sign-out').hidden=!syncUser;
- get('sync-profile').hidden=!syncUser||saved===guest;
-}
 function syncCheckpoint(owner,key,value){
  const keyName='blink-cloud-revision:'+owner+':'+key;
  try{
@@ -1855,66 +1860,70 @@ function syncCheckpoint(owner,key,value){
   return localStorage.getItem(keyName);
  }catch{return null;}
 }
-async function loadCloudProfile(key){
- const client=await syncClient();
- const {data,error}=await client.from('blink_profiles').select('snapshot,revision')
-  .eq('owner_id',syncUser).eq('profile_key',key).maybeSingle();
- if(error)throw error;
- return data;
+function accountCache(owner){
+ try{return JSON.parse(localStorage.getItem(accountCacheKey(owner)));}
+ catch{return null;}
+}
+function installProfile(owner,row,keepPending=true){
+ if(syncUser!==owner)return;
+ const key=row.profile_key;
+ const cached=keepPending&&syncCheckpoint(owner,key)==='pending'&&accountCache(owner);
+ const local=cached?.name&&cached.name===row.snapshot.name?cached:null;
+ const profile={...row.snapshot};
+ delete profile.pinHash;
+ syncLink={key,revision:row.revision,pending:Promise.resolve(),blocked:Boolean(local)};
+ if(!local)syncCheckpoint(owner,key,row.revision);
+ canCreateProfile=false;
+ activateProfile(local??profile);
+ syncStatus(local?'Une séance locale est en attente. Exporte ton profil avant de recharger la version en ligne.':'Profil synchronisé.',Boolean(local));
+}
+async function loadAccountProfile(owner,keepPending=true){
+ try{
+  const client=await syncClient();
+  const {data,error}=await client.from('blink_profiles').select('profile_key,snapshot,revision').eq('owner_id',owner).limit(2).maybeSingle();
+  if(syncUser!==owner)return;
+  if(error)throw error;
+  if(data)installProfile(owner,data,keepPending);
+  else{
+   canCreateProfile=true;
+   syncStatus('');
+  }
+ }catch(error){if(syncUser===owner)syncStatus('Impossible de charger le profil. '+error.message,true);}
+}
+function setSyncSession(session){
+ const next=session?.user?.id??null;
+ if(syncUser===next){updateAccountControls();return profileLoad;}
+ syncUser=next;
+ syncLink=null;
+ canCreateProfile=false;
+ if(saved!==guest)activateProfile(guest);
+ syncStatus(next&&!recoveringPassword?'Chargement du profil…':'');
+ profileLoad=next&&!recoveringPassword?loadAccountProfile(next):undefined;
+ return profileLoad;
 }
 function queueCloudSave(profile){
- const key=syncKeyFor(profile),link=syncLinks.get(key);
+ const link=syncLink;
  if(!syncUser||!link||link.blocked)return;
  const owner=syncUser,snapshot=structuredClone(profile);
- syncCheckpoint(owner,key,'pending');
+ syncCheckpoint(owner,link.key,'pending');
  const write=link.pending=link.pending.then(async()=>{
-  if(syncUser!==owner||syncLinks.get(key)!==link||link.blocked)return;
+  if(syncUser!==owner||syncLink!==link||link.blocked)return;
   const client=await syncClient();
   const {data,error}=await client.from('blink_profiles')
    .update({snapshot,revision:link.revision+1})
-   .eq('owner_id',owner).eq('profile_key',key).eq('revision',link.revision)
+   .eq('owner_id',owner).eq('profile_key',link.key).eq('revision',link.revision)
    .select('revision').maybeSingle();
   if(error)throw error;
   if(!data){
    link.blocked=true;
-   syncStatus('Ce profil a été modifié sur un autre appareil. Tes données locales sont conservées. Exporte ce profil avant de reprendre la version en ligne.');
+   if(syncUser===owner&&syncLink===link)syncStatus('Ce profil a été modifié sur un autre appareil. Exporte tes séances locales avant de reprendre la version en ligne.',true);
    return;
   }
   link.revision=data.revision;
-  if(link.pending===write)syncCheckpoint(owner,key,data.revision);
-  syncStatus('Profil synchronisé.');
- }).catch(()=>syncStatus('Synchronisation indisponible. Tes séances restent sur cet appareil.'));
- link.pending=write;
+  if(link.pending===write)syncCheckpoint(owner,link.key,data.revision);
+  if(syncUser===owner&&syncLink===link)syncStatus('Profil synchronisé.');
+ }).catch(()=>{if(syncUser===owner&&syncLink===link)syncStatus('Synchronisation indisponible. Tes séances restent sur cet appareil.',true);});
 }
-async function syncSelectedProfile(){
- const profile=saved,owner=syncUser;
- if(!owner||profile===guest)return;
- const key=syncKeyFor(profile);
- const client=await syncClient();
- const remote=await loadCloudProfile(key);
- if(saved!==profile||syncUser!==owner)return;
- if(remote){
-  if(syncLinks.has(key)&&!syncLinks.get(key).blocked){queueCloudSave(profile);return;}
-  if(!window.confirm('Charger la version en ligne de ce profil ? Exporte d’abord la version locale si tu souhaites la garder.'))return;
-  const old=family.players[family.active],index=family.active;
-  family.players[index]=remote.snapshot;
-  saved=remote.snapshot;
-  if(!persist()){
-   family.players[index]=old;saved=old;
-   throw Error('Enregistrement local indisponible.');
-  }
-  syncLinks.set(key,{revision:remote.revision,pending:Promise.resolve()});
-  syncCheckpoint(owner,key,remote.revision);
-  refreshProfiles();start('train');
-  syncStatus('Profil synchronisé.');
-  return;
- }
- const {error}=await client.from('blink_profiles').insert({owner_id:owner,profile_key:key,snapshot:profile});
- if(error)throw error;
- syncLinks.set(key,{revision:1,pending:Promise.resolve()});
- queueCloudSave(profile);
-}
-let creatingBlinkAccount=false;
 function setAccountFormMode(creating){
  creatingBlinkAccount=creating;
  const password=get('sync-password');
@@ -1922,6 +1931,7 @@ function setAccountFormMode(creating){
  password.autocomplete=creating?'new-password':'current-password';
  get('sync-submit').textContent=creating?'Créer mon compte':'Se connecter';
  get('sync-switch').textContent=creating?'J’ai déjà un compte':'Créer un compte';
+ get('forgot-password').hidden=creating;
 }
 get('sync-switch').onclick=()=>{
  setAccountFormMode(!creatingBlinkAccount);
@@ -1936,92 +1946,94 @@ get('sync-login-form').onsubmit=async event=>{
  try{
   const client=await syncClient();
   const result=creating
-   ? await client.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}})
+   ? await client.auth.signUp({email,password,options:{emailRedirectTo:accountReturnUrl}})
    : await client.auth.signInWithPassword({email,password});
   if(result.error)throw result.error;
-  setSyncSession(result.data.session);
+  await setSyncSession(result.data.session);
   form.reset();
   setAccountFormMode(false);
-  syncStatus(result.data.session?'Compte Blink connecté.':'Confirme ton adresse e-mail, puis connecte-toi.');
+  if(!result.data.session)syncStatus('Confirme ton adresse e-mail, puis connecte-toi.');
+  else if(saved!==guest)get('account').close();
  }catch(error){syncStatus(error.message);}
  finally{for(const button of form.querySelectorAll('button'))button.disabled=false;}
 };
-get('sync-sign-out').onclick=async()=>{
+get('forgot-password').onclick=async event=>{
+ const emailInput=get('sync-email'),button=event.currentTarget;
+ if(!emailInput.reportValidity())return;
+ button.disabled=true;
  try{
-  const {error}=await (await syncClient()).auth.signOut();
+  const {error}=await (await syncClient()).auth.resetPasswordForEmail(emailInput.value.trim(),{redirectTo:accountReturnUrl});
   if(error)throw error;
-  setSyncSession(null);
-  syncStatus('Compte Blink déconnecté.');
+  syncStatus('Si cette adresse est associée à un compte Blink, tu recevras un lien de réinitialisation.');
+ }catch(error){syncStatus('Envoi du lien impossible. '+error.message);}
+ finally{button.disabled=false;}
+};
+get('password-recovery').onsubmit=async event=>{
+ event.preventDefault();
+ const form=event.currentTarget,button=form.querySelector('button');
+ if(!recoveringPassword||!syncUser)return;
+ button.disabled=true;
+ try{
+  const {error}=await (await syncClient()).auth.updateUser({password:get('new-password').value});
+  if(error)throw error;
+  form.reset();
+  recoveringPassword=false;
+  await loadAccountProfile(syncUser);
+  if(!syncNeedsRetry)syncStatus('Mot de passe mis à jour.');
  }catch(error){syncStatus(error.message);}
+ finally{button.disabled=false;}
+};
+get('profile-setup').onsubmit=async event=>{
+ event.preventDefault();
+ const name=get('nickname').value.trim(),owner=syncUser,form=event.currentTarget;
+ const button=form.querySelector('button');
+ if(!name||!owner||!canCreateProfile||button.disabled)return;
+ button.disabled=true;
+ try{
+  const client=await syncClient();
+  const {data,error}=await client.from('blink_profiles')
+   .insert({owner_id:owner,profile_key:'profile',snapshot:blankProfile(name)})
+   .select('profile_key,snapshot,revision').single();
+  if(syncUser!==owner)return;
+  if(error?.code==='23505')await loadAccountProfile(owner);
+  else if(error)throw error;
+  else installProfile(owner,data);
+  if(saved!==guest){form.reset();get('account').close();}
+ }catch(error){if(syncUser===owner)syncStatus(error.message);}
+ finally{button.disabled=false;}
+};
+get('sync-sign-out').onclick=async event=>{
+ const button=event.currentTarget;
+ button.disabled=true;
+ try{
+  await syncLink?.pending;
+  const {error}=await (await syncClient()).auth.signOut({scope:'local'});
+  if(error)throw error;
+  recoveringPassword=false;
+  await setSyncSession(null);
+  syncStatus('Déconnecté.');
+ }catch(error){syncStatus(error.message);}
+ finally{button.disabled=false;}
 };
 get('sync-profile').onclick=async event=>{
  const button=event.currentTarget;
  button.disabled=true;
- try{await syncSelectedProfile();}
- catch(error){syncStatus(error.message);}
- finally{button.disabled=false;}
+ try{
+  if(syncLink?.blocked){
+   if(window.confirm('Reprendre la version en ligne ? Exporte d’abord ton profil si tu veux conserver les séances locales.'))await loadAccountProfile(syncUser,false);
+  }else if(syncLink&&saved!==guest)queueCloudSave(saved);
+  else await loadAccountProfile(syncUser);
+ }finally{button.disabled=false;}
 };
-void syncClient().then(async client=>{
- const {data}=await client.auth.getSession();
- setSyncSession(data.session);
- client.auth.onAuthStateChange((_event,session)=>setSyncSession(session));
+void syncClient().then(client=>{
+ client.auth.onAuthStateChange((event,session)=>{
+  if(event==='PASSWORD_RECOVERY')recoveringPassword=true;
+  if(!session)recoveringPassword=false;
+  if(recoveringPassword&&session&&!get('account').open)get('account').showModal();
+  setTimeout(()=>void setSyncSession(session),0);
+ });
 }).catch(()=>syncStatus('Connexion en ligne momentanément indisponible.'));
 
-get('login-form').onsubmit=async event=>{
- event.preventDefault();const name=get('nickname').value.trim(),pin=get('pin').value;
- if(!name||!/^\d{2,3}$/.test(pin)||get('login-submit').disabled)return;
- get('login-submit').disabled=true;
- try{
-  const hash=await pinDigest(name,pin);let index=knownName(name),existing=family.players[index];
-  const key=name.toLowerCase(),link=syncLinks.get(key);
-  const remote=syncUser&&!link?await loadCloudProfile(key):null;
-  const checkpoint=syncUser?syncCheckpoint(syncUser,key):null;
-  if(remote&&(!existing||/^\d+$/.test(checkpoint??''))){
-   if(hash!==remote.snapshot?.pinHash)throw Error('Code incorrect.');
-   const previousPlayers=family.players;
-   if(index<0){index=family.players.length;family.players=[...family.players,remote.snapshot];}
-   else family.players=family.players.map((profile,position)=>position===index?remote.snapshot:profile);
-   if(!persist()){family.players=previousPlayers;throw Error('Stockage local indisponible.');}
-   syncLinks.set(key,{revision:remote.revision,pending:Promise.resolve()});
-   syncCheckpoint(syncUser,key,remote.revision);
-  }else if(existing?.pinHash){if(hash!==existing.pinHash)throw Error('Code incorrect.');}
-  else{
-   if(pin.length!==3)throw Error('Choisis un code à trois chiffres pour ce nouveau profil.');
-   const file=get('signup-pgn').files[0];
-   const candidate=existing?structuredClone(existing):blankProfile(name);
-   if(file){
-    const report=await addPGN(file,candidate,name,undefined,50);
-    candidate.baseline={games:report.matched,analysed:report.audited,axes:report.baseline,blunders:report.blunders,mistakes:report.mistakes};
-    candidate.useBank=Boolean(candidate.bank.length);
-   }
-   candidate.pinHash=hash;
-   if(index<0){index=family.players.length;family.players.push(candidate);}else family.players[index]=candidate;
-   if(!persist()){if(existing)family.players[index]=existing;else family.players.pop();throw Error('Stockage local indisponible.');}
-  }
-  activateProfile(index);get('account').close();get('login-form').reset();
- }catch(e){get('profile-status').textContent=e.message;}finally{get('login-submit').disabled=false;}
-};
-get('logout').onclick=()=>{get('first-file').hidden=false;saved=guest;family.active=-1;refreshProfiles();start('train');get('account').close();};
-get('delete-profile').onclick=()=>{
- const index=family.players.indexOf(saved);
- if(saved===guest||index<0)return;
- if(!window.confirm('Supprimer définitivement le profil « '+saved.name+' », ses statistiques, ses récompenses et sa banque de positions ?'))return;
- const previousPlayers=family.players,previousActive=family.active;
- family.players=family.players.filter((_,position)=>position!==index);
- family.active=-1;
- if(!persist()){
-  family.players=previousPlayers;
-  family.active=previousActive;
-  get('profile-status').textContent='Suppression impossible : enregistrement local indisponible.';
-  return;
- }
- saved=guest;
- get('login-form').reset();
- get('first-file').hidden=false;
- refreshProfiles();
- start('train');
- get('profile-status').textContent='Profil supprimé. Tu peux en créer un nouveau.';
-};
 get('bank').addEventListener('change',event=>{
  const personal=event.target.value==='personal';
  saved.useBank=personal && Boolean(saved.bank.length);
@@ -2310,7 +2322,7 @@ get('restore').addEventListener('change',async event=>{
   const imported=cleanProfile(backup.player);
   if(saved===guest||saved.name.toLowerCase()!==imported.name.toLowerCase())throw Error('Connecte-toi au profil correspondant.');
   if(!window.confirm('Remplacer les données de ce profil par la sauvegarde ?'))return;
-  Object.assign(saved,imported);activateProfile(family.active);
+  Object.assign(saved,imported);persist();activateProfile(saved);
  } catch(error){get('profile-status').textContent=error.message;}
  finally{event.target.value='';}
 });
