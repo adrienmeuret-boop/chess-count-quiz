@@ -1679,18 +1679,13 @@ function drawStats() {
  root.replaceChildren();
  cards.replaceChildren();
  const visits=saved.visits;
- const initial=initialView?[...(saved.archives??[]).map(archive=>archive.visits),visits]
-  .flatMap(rows=>completedPathRuns(rows.filter(currentPathVisit)))
-  .find(run=>run.every(visit=>visit.scoreVersion===2)):null;
- const runs=initialView?(initial?[initial]:[]):completedPathRuns(visits.filter(currentPathVisit));
+ const runs=initialView?[]:completedPathRuns(visits.filter(currentPathVisit));
  const free=initialView?[]:visits.filter(visit=>isStatsSession(visit,'vision')&&pathOrder.includes(visit.stage));
  const viewMode=initialView?'train':statsMode;
  const pathReports=viewMode==='vision'?[]:runs.flat();
  const freeReports=viewMode==='train'?[]:free;
  const pgn=initialView?(saved.pgnComparison??saved.baseline):null;
- get('progress-context').textContent=initial
-  ? 'Parcours de référence · Niveau '+(initial[0].level??1)+' · '+new Date(initial.at(-1).date).toLocaleDateString('fr')
-  : '';
+ get('progress-context').textContent='';
  drawVolumes([...pathReports,...freeReports]);
  if(pgn){
   const summary=document.createElement('p');
@@ -1705,15 +1700,29 @@ function drawStats() {
    const details=document.createElement('div');
    drawVolumes([{scoreVersion:2,axes:pgn.axes}],details,true);
    root.append(details);
+   const stillUsesDensity=Object.keys(pgn.axes).some(key=>key.startsWith('complexity|'));
+   const hasPhases=gamePhaseNames.some(name=>pgn.axes['gamePhase|'+name]?.total>0);
+   if(stillUsesDensity&&!hasPhases&&saved!==guest){
+    const refresh=document.createElement('button');
+    refresh.type='button';
+    refresh.textContent='Réimporter le PGN pour calculer les phases';
+    refresh.onclick=()=>get('replace-pgn').click();
+    root.append(refresh);
+   }
   }else{
    const empty=document.createElement('p');
    empty.textContent='Aucune prise exploitable dans ce bilan PGN.';
    root.append(empty);
   }
  }
- if(viewMode!=='vision'){
+ if(initialView&&!pgn){
+  const help=document.createElement('p');
+  help.textContent='Importe tes parties dans Mon compte pour afficher ton bilan initial.';
+  root.append(help);
+ }
+ if(!initialView&&viewMode!=='vision'){
   const summary=document.createElement('section');summary.className='stats-summary';
-  const title=document.createElement('h3');title.textContent=initialView?'Bilan initial · Parcours':'Parcours · Bilan général';
+  const title=document.createElement('h3');title.textContent='Parcours · Bilan général';
   const body=document.createElement('p');
   body.textContent=runs.length?runs.length+' parcours complets · '+accuracySummary(pathReports):'Aucun parcours complet. Termine les quatre étapes pour obtenir un bilan.';
   summary.append(title,body);cards.append(summary);
