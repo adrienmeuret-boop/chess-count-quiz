@@ -226,6 +226,35 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 #reward-levels>.reward-grid thead th{padding:0 2px}
 .reward-rules{max-width:480px;margin:12px auto 0;color:#c4bbb1;font-size:clamp(.58rem,2.65vw,.78rem);line-height:1.45;text-align:center;white-space:nowrap}
 #sync-login-form{display:grid;gap:8px}#sync-login-form[hidden]{display:none}#sync-switch,#forgot-password{background:transparent;border-color:transparent;text-decoration:underline}
+#stats-axes{margin:8px 0}
+.stats-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.stats-comparison>div{min-width:0}
+.stats-comparison select{width:100%;font-size:clamp(.85rem,2.4vw,1.18rem);font-weight:800;color:#fff}
+.stats-card{border:1px solid #494037;border-radius:7px;background:#24211e;padding:9px;margin:8px 0}
+.stats-card p{margin:0 0 4px}.stats-card p:last-child{margin-bottom:0}
+.stats-row{display:grid;grid-template-columns:38px minmax(0,1fr);align-items:center;gap:8px;padding:5px 0}
+.stats-row.stats-camp{grid-template-columns:minmax(5em,1fr) minmax(0,1fr)}
+.stats-row+.stats-row{border-top:1px solid #494037}
+.stats-piece{display:grid;place-items:center;width:34px;height:34px;font:1.55rem "Segoe UI Symbol",serif}
+.stats-piece img{width:34px;height:34px;object-fit:contain}
+.stats-row small,#stats small{display:block;color:#c4bbb1}
+.stats-track{display:block;height:6px;border-radius:4px;background:#3d3935;overflow:hidden;margin-top:3px}
+.stats-track span{display:block;height:100%;border-radius:4px;background:currentColor}
+.stats-priority{color:#ffa59a}
+.stats-table{overflow:auto;border:1px solid #494037;border-radius:7px;margin:8px 0}
+.stats-table table{width:100%;border-collapse:collapse;font-size:.86rem}
+.stats-table th,.stats-table td{padding:7px 9px;text-align:left;vertical-align:top}
+.stats-table tbody tr+tr{border-top:1px solid #494037}
+.stats-table th[scope=row]{font-weight:650}
+.stats-table thead{background:#292520}
+.stats-series{display:flex;align-items:end;gap:5px}
+.stats-series>span{display:grid;gap:3px;justify-items:center;min-width:21px}
+.stats-series i{position:relative;width:14px;height:23px;background:#3d3935;border-radius:3px;overflow:hidden}
+.stats-series i span{position:absolute;inset:auto 0 0;background:#738ba3}
+.stats-series>span:last-child i span{background:#8ebceb}
+.stats-goal{font-size:1.02rem;color:#fff}
+.stats-free-row .history-x{width:20px;height:20px;margin-block:4px 0}
+@media(max-width:480px){.stats-row.stats-camp{grid-template-columns:minmax(0,1fr);gap:3px}.stats-comparison select{padding-inline:3px}}
 </style>
 
 <dialog id="account" class="account-compact" aria-labelledby="account-title">
@@ -323,20 +352,21 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 </main>
 <div class="after-game">
 <details id="progress"><summary>Statistiques</summary>
-<div id="stats-modes" class="actions progress-controls" role="group" aria-label="Mode des statistiques">
- <button type="button" data-stats-mode="all" aria-pressed="true">Combiné</button>
- <button type="button" data-stats-mode="train" aria-pressed="false">Parcours</button>
- <button type="button" data-stats-mode="vision" aria-pressed="false">Jeu libre</button>
+<div id="stats-axes" class="actions" role="group" aria-label="Vue des statistiques">
+ <button type="button" data-axis="piece" aria-pressed="true">Pièces</button>
+ <button type="button" data-axis="relative" aria-pressed="false">Camps</button>
 </div>
-<details id="progress-filters" hidden><summary>Choisir un bilan</summary>
-<div class="actions progress-controls">
- <label>Cycle <select id="cycle"><option value="">En cours</option></select></label><span id="cycle-delete"></span>
+<div class="stats-comparison">
+ <div>
+  <select id="compare-cycle" aria-label="Premier bilan"></select>
+  <div id="compare-report"></div>
+ </div>
+ <div>
+  <select id="cycle" aria-label="Second bilan"><option value="">Cycle en cours</option></select>
+  <div id="cycle-report"></div>
+ </div>
 </div>
-</details>
-<p id="progress-context" class="muted"></p>
-<div id="chart"></div>
-<div id="volume-charts"></div>
-  <div id="stats"></div>
+<div id="stats"></div>
 </details>
 </div>
 <footer class="stats-reset">
@@ -393,7 +423,7 @@ try {
 } catch {}
 const guest=family.guest??(family.players[0]?.name==='Mon profil'&&!family.players[0].pinHash?structuredClone(family.players[0]):blankProfile('Invité'));family.guest=guest;
 let saved=guest;family.active=-1;
-let statsMode='all';
+let statsAxis='piece';
 let linkTargets, targetRole=false;
 function campName(white){return white?'blanc':'noir';}
 function insertCampIcons(element){
@@ -431,6 +461,7 @@ function refreshProfiles() {
  get('account').classList.toggle('account-compact',saved===guest);
  const accountGroup=get('sync-login-form').closest('.account-group');
  for(const node of document.querySelectorAll('#account .account-group'))node.hidden=node!==accountGroup&&saved===guest;
+ get('compare-cycle').selectedIndex=-1;
  get('cycle').value='';
  get('cycle-status').textContent='';
  get('bank').value = saved.useBank && saved.bank.length ? 'personal' : 'base';
@@ -507,7 +538,7 @@ async function addPGN(file, player, nickname, chessLoader = () => import('https:
  const games = pgn.split(/\n[\t ]*\n(?=\s*\[[A-Z][A-Za-z0-9_]*\s+")/).filter(Boolean);
  const unique = new Map(player.bank.map(item=>[item.fen+' '+item.white,item]));
  let read=0, skipped=0, matched=0;
- const audit={games:0,counts:{},axes:{},blunders:0,mistakes:0};const seenGames=new Set();
+ const audit={games:0,counts:{},axes:{},blunders:0,mistakes:0,visionErrors:{total:0,axes:{}}};const seenGames=new Set();
  const originalSize=unique.size;
  for (const game of games.slice(0,250)) {
   if (read % 8 === 0) await new Promise(resolve=>setTimeout(resolve,0));
@@ -563,7 +594,7 @@ async function addPGN(file, player, nickname, chessLoader = () => import('https:
  if(matched<minimum)throw Error(matched+'/'+minimum+' parties distinctes pour '+nickname+'.');
  player.bank=[...unique.values()];
  if(audit.games>=50) player.diagnostic={...audit,annotated:true};
- return {read,skipped,matched,baseline:audit.axes,audited:audit.games,blunders:audit.blunders,mistakes:audit.mistakes,added:unique.size-originalSize,remaining:Math.max(0,games.length-250)};
+ return {read,skipped,matched,baseline:audit.axes,visionErrors:audit.visionErrors,audited:audit.games,blunders:audit.blunders,mistakes:audit.mistakes,added:unique.size-originalSize,remaining:Math.max(0,games.length-250)};
 }
 
 function motif(piece, from, to) {
@@ -627,6 +658,15 @@ function auditGame(moves, side, Chess, audit, annotations, phases) {
    addAxis('gamePhase|'+gamePhase,missed);
   }
  };
+ const retainError=(played,opponent)=>{
+  if(played.length+Number(Boolean(opponent))!==1)return;
+  const cap=opponent??played[0];
+  const piece='piece|'+names[' pnbrqk'.indexOf(cap.piece)];
+  const camp='relative|'+(opponent?'Camp adverse':'Camp joué');
+  const retained=audit.visionErrors;
+  retained.total++;
+  for(const key of [piece,camp])retained.axes[key]=(retained.axes[key]??0)+1;
+ };
  const motifRow=key=>audit.counts[key]??={opportunities:0,missed:0,newlyAllowed:0};
  const sameCapture=(a,b)=>a.from===b.from&&a.to===b.to&&a.captured===b.captured;
  const normalSan=san=>san?.replace(/[+#]+$/,'');
@@ -635,16 +675,19 @@ function auditGame(moves, side, Chess, audit, annotations, phases) {
   if(move.color!==side)continue;
   const flagged=annotations.marked.has(i)||annotations.mistakes.has(i);
   const before=new Chess(move.before);
+  let missedCaptures=[];
   if(!before.isCheck()){
    const best=normalSan(annotations.bestMoves.get(i));
    const own=freeCaptures(before).map(cap=>({
     cap,missed:flagged&&Boolean(best)&&normalSan(cap.san)===best&&!sameCapture(cap,move)
    }));
    recordPosition(move.before,own,'Camp joué');
+   missedCaptures=own.filter(row=>row.missed).map(row=>row.cap);
   }
-  if(!reply)continue;
+  if(!reply){retainError(missedCaptures,null);continue;}
   const punished=flagged&&'pnbrq'.includes(reply.captured??'')&&
    !new Chess(reply.after).moves({verbose:true}).some(m=>m.captured&&m.to===reply.to);
+  retainError(missedCaptures,punished?reply:null);
   const fen=move.before.split(' ');
   fen[1]=reply.color;
   fen[3]='-';
@@ -1602,58 +1645,6 @@ function scoreDisplay(correct,total){
  percent.textContent=value+' %';score.append(correct+'/'+total+' · ',percent);
  return score;
 }
-function drawVolumes(visits, root=get('volume-charts'), imported=false) {
- root.replaceChildren();
- if(!visits.length)return;
- const counts={};
- for(const visit of visits)for(const [key,value] of Object.entries(visit.axes??{})){
-  if(visit.scoreVersion!==2&&['piece','priority','distance','direction','type','gamePhase','color','target'].includes(key.split('|')[0]))continue;
-  const row=counts[key]??={total:0,correct:0};
-  row.total+=value.total;row.correct+=value.correct;
- }
- const categories={piece:names.slice(1),relative:['Camp joué','Camp adverse'],gamePhase:gamePhaseNames};
- const title=document.createElement('h2');title.textContent=imported?'Prises manquées ou concédées / occasions observées':'Liens repérés / observés';const priorities=[];
- const grid=document.createElement('div');grid.className='volume-grid';
- for(const [axis,values] of Object.entries(categories)){
-  const group=document.createElement('section');group.className='volume-group';
-  const heading=document.createElement('h3');heading.textContent={piece:'Par pièce',relative:'Par camp',gamePhase:'Par phase de jeu'}[axis];group.append(heading);
-  const volumeKey=value=>(axis==='type'&&!['Attaques','Protections'].includes(value)?'direction':axis)+'|'+value;
-  const max=Math.max(1,...values.map(value=>counts[volumeKey(value)]?.total??0));
-  for(const value of values){
-   const {total,correct}=counts[volumeKey(value)]??{total:0,correct:0};
-   const errors=total-correct;
-   const row=document.createElement('div');row.className='volume-row';
-   row.append(value[0].toUpperCase()+value.slice(1)+' · ',total?(imported?errors+'/'+total:scoreDisplay(correct,total)):'—');
-   const track=document.createElement('div');track.className='volume-track';track.setAttribute('aria-hidden','true');
-   track.style.width=75*total/max+'%';
-   for(const [className,count] of [['volume-correct',correct],['volume-error',errors]]){
-    const segment=document.createElement('span');segment.className=className;segment.style.width=(total?100*count/total:0)+'%';track.append(segment);
-   }
-   row.append(track);group.append(row);
-  }
-  const records=values.map(value=>({value,...counts[volumeKey(value)]})).filter(row=>row.total>=5&&row.total>row.correct).sort((a,b)=>a.correct/a.total-b.correct/b.total||b.total-a.total);
-  priorities.push(records[0]);grid.append(group);
- }
- root.append(title,grid);const cards=document.createElement('div');cards.className='assessment-cards';
- ['Pièce à travailler','Camp à travailler','Phase à travailler'].forEach((label,i)=>{
-  const card=document.createElement('div'),value=document.createElement('strong'),priority=priorities[i];
-  value.className='priority-value';
-  if(priority)value.append(priority.value[0].toUpperCase()+priority.value.slice(1)+' · ',imported?(priority.total-priority.correct)+'/'+priority.total:scoreDisplay(priority.correct,priority.total));
-  else value.textContent='—';
-  const heading=document.createElement('span');heading.textContent=label;
-  card.append(heading,value);
-  if(i===0&&priority){
-   const piece=' PNBRQK'[names.indexOf(priority.value)];
-   const glyph=document.createElement('span');glyph.textContent=pieces[piece];glyph.setAttribute('aria-hidden','true');
-   glyph.className='priority-piece-icon priority-piece-glyph';card.append(glyph);
-   pieceImage(piece).then(src=>{
-    if(!src)return;
-    const image=new Image();image.className='priority-piece-icon';image.alt='';image.src=src;glyph.replaceWith(image);
-   });
-  }
-  cards.append(card);
- });root.append(cards);
-}
 function assessmentPriority(reports) {
  const totals=new Map();
  for(const report of reports)for(const [key,row] of Object.entries(report.axes??{})){
@@ -1696,77 +1687,183 @@ function removeHistory(kind,archive,report){
  if(!persist()){Object.assign(saved,JSON.parse(previous));return;}
  if(kind==='cycle')get('cycle').value='';drawStats();
 }
-function drawStats() {
- const root=get('stats'),cards=get('chart'),cycle=get('cycle');
- const initialView=cycle.value==='initial';
- cycle.replaceChildren(new Option('Cycle en cours',''),new Option('Bilan initial','initial'));
- cycle.value=initialView?'initial':'';
- get('progress-filters').hidden=false;
- get('cycle-delete').replaceChildren();
+function statsElement(tag,text,className){
+ const node=document.createElement(tag);
+ if(text!==undefined)node.textContent=text;
+ if(className)node.className=className;
+ return node;
+}
+function statsTable(headers){
+ const wrap=statsElement('div',undefined,'stats-table'),table=statsElement('table');
+ const heading=table.createTHead().insertRow();
+ for(const label of headers){
+  const cell=statsElement('th',label);cell.scope='col';heading.append(cell);
+ }
+ wrap.append(table);
+ return {wrap,body:table.createTBody()};
+}
+function statsRows(visits){
+ const axes={};
+ for(const visit of visits){
+  if(visit.scoreVersion!==2)continue;
+  for(const [key,value] of Object.entries(visit.axes??{})){
+   if(!key.startsWith('piece|')&&!key.startsWith('relative|'))continue;
+   const row=axes[key]??={total:0,correct:0};
+   row.total+=value.total;row.correct+=value.correct;
+  }
+ }
+ return axes;
+}
+function drawStatsBreakdown(root,axes,counts,metric){
+ const values=statsAxis==='piece'?names.slice(1):['Camp joué','Camp adverse'];
+ const rows=values.map(label=>{
+  const key=statsAxis+'|'+label,axis=axes?.[key];
+  return {label,missed:counts?.[key]??Math.max(0,(axis?.total??0)-(axis?.correct??0)),total:axis?.total};
+ });
+ const total=rows.reduce((sum,row)=>sum+row.missed,0),max=Math.max(1,...rows.map(row=>row.missed));
+ if(!total&&!rows.some(row=>row.total)&&!counts)return;
+ const panel=statsElement('div',undefined,'stats-card');
+ panel.append(statsElement('small',metric));
+ for(const {label,missed,total:observed} of rows){
+  const row=statsElement('div',undefined,'stats-row'+(statsAxis==='relative'?' stats-camp':''));
+  if(statsAxis==='piece'){
+   const piece=' PNBRQK'[names.indexOf(label)],icon=statsElement('span',pieces[piece],'stats-piece');
+   icon.setAttribute('role','img');icon.setAttribute('aria-label',label);icon.title=label;
+   pieceImage(piece).then(src=>{
+    if(!src)return;
+    const image=new Image();image.alt='';image.src=src;icon.replaceChildren(image);
+   });
+   row.append(icon);
+  }else row.append(statsElement('span',label));
+  const value=statsElement('div');
+  const color=missed>0&&missed===max?'stats-priority':undefined;
+  const percent=total?(100*missed/total).toLocaleString('fr',{maximumFractionDigits:1})+' %':'—';
+  value.append(statsElement('strong',percent,color));
+  if(statsAxis==='piece'){
+   const detail=counts?missed+' erreur'+(missed===1?'':'s'):observed?missed+'/'+observed+' manqués':'';
+   if(detail)value.append(statsElement('small',detail));
+  }
+  const track=statsElement('span',undefined,'stats-track'),fill=statsElement('span',undefined,color);
+  track.setAttribute('aria-hidden','true');fill.style.width=100*missed/max+'%';track.append(fill);
+  value.append(track);row.append(value);panel.append(row);
+ }
+ root.append(panel);
+}
+function drawStatsReport(root,report){
  root.replaceChildren();
- cards.replaceChildren();
- const visits=saved.visits;
- const runs=initialView?[]:completedPathRuns(visits.filter(currentPathVisit));
- const free=initialView?[]:visits.filter(visit=>isStatsSession(visit,'vision')&&pathOrder.includes(visit.stage));
- const viewMode=initialView?'train':statsMode;
- const pathReports=viewMode==='vision'?[]:runs.flat();
- const freeReports=viewMode==='train'?[]:free;
- const pgn=initialView?(saved.pgnComparison??saved.baseline):null;
- get('progress-context').textContent='';
- drawVolumes([...pathReports,...freeReports]);
- if(pgn){
-  const summary=document.createElement('p');
-  summary.textContent='Parties Lichess · '+pgn.games+' parties · '+pgn.analysed+' analysées';
+ if(!report)return;
+ const {initial,runs,archive}=report;
+ const summary=statsElement('div',undefined,'stats-card');
+ if(initial){
+  summary.append(statsElement('p',initial.games+' parties Lichess · '+initial.analysed+' analysées'));
+  const annotated=Number.isInteger(initial.blunders)&&Number.isInteger(initial.mistakes)?initial.blunders+initial.mistakes:null;
+  if(initial.visionErrors&&annotated!==null)summary.append(statsElement('small',initial.visionErrors.total+' erreurs de vision retenues sur '+annotated+' coups annotés'));
+  else if(annotated!==null)summary.append(statsElement('small',initial.blunders+' gaffes · '+initial.mistakes+' erreurs annotées'));
   root.append(summary);
-  if(Number.isInteger(pgn.blunders)&&Number.isInteger(pgn.mistakes)){
-   const annotations=document.createElement('p');
-   annotations.textContent=pgn.blunders+' gaffes · '+pgn.mistakes+' erreurs annotées par Lichess';
-   root.append(annotations);
-  }
-  if(pgn.axes&&Object.keys(pgn.axes).length){
-   const details=document.createElement('div');
-   drawVolumes([{scoreVersion:2,axes:pgn.axes}],details,true);
-   root.append(details);
-  }else{
-   const empty=document.createElement('p');
-   empty.textContent='Aucune prise exploitable dans ce bilan PGN.';
-   root.append(empty);
-  }
+  if(initial.visionErrors)drawStatsBreakdown(root,null,initial.visionErrors.axes,'Répartition des erreurs de vision');
+  else drawStatsBreakdown(root,initial.axes,null,'Répartition des prises manquées ou concédées');
+  return;
  }
- if(initialView&&!pgn){
-  const help=document.createElement('p');
-  help.textContent='Importe tes parties dans Mon compte pour afficher ton bilan initial.';
-  root.append(help);
+ if(runs.length){
+  const sessions=runs.flat();
+  summary.append(statsElement('p',runs.length+' '+(runs.length===1?'parcours terminé':'parcours terminés')),statsElement('small',accuracySummary(sessions)));
+  root.append(summary);
+  drawStatsBreakdown(root,statsRows(sessions),null,'Répartition des éléments manqués');
  }
- if(!initialView&&viewMode!=='vision'){
-  const summary=document.createElement('section');summary.className='stats-summary';
-  const title=document.createElement('h3');title.textContent='Parcours · Bilan général';
-  const body=document.createElement('p');
-  body.textContent=runs.length?runs.length+' parcours complets · '+accuracySummary(pathReports):'Aucun parcours complet. Termine les quatre étapes pour obtenir un bilan.';
-  summary.append(title,body);cards.append(summary);
- }
- if(viewMode!=='train'){
-  const title=document.createElement('h2');title.textContent='Jeu libre';root.append(title);
-  const blocks=document.createElement('div');blocks.className='free-stats';
-  for(const stage of pathOrder){
-   const rows=free.filter(v=>v.stage===stage);
-   const block=document.createElement('section');block.className='free-stat';
-   const title=document.createElement('h3');title.textContent=exerciseNames[stage];
-   const score=document.createElement('p');score.textContent=rows.length?accuracySummary(rows):'Aucun résultat';
-   const footer=document.createElement('footer'),last=rows.at(-1);
-   const line=document.createElement('span');
-   line.textContent=rows.length+' '+(rows.length===1?'séance':'séances')+(last?' · Dernière séance le '+new Date(last.date).toLocaleDateString('fr'):'');
-   footer.append(line);
-   if(last){
-    const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.className='history-x';
-    remove.title='Supprimer l’historique de '+exerciseNames[stage];remove.setAttribute('aria-label',remove.title);
-    remove.onclick=()=>removeHistory('free',null,stage);footer.append(remove);
-   }
-   block.append(title,score,footer);blocks.append(block);
-  }
-  root.append(blocks);
+ if(archive){
+  const remove=statsElement('button','Supprimer ce cycle');
+  remove.type='button';remove.onclick=()=>removeHistory('cycle',archive);
+  root.append(remove);
  }
 }
+function drawPathScores(root,runs){
+ if(!runs.length)return;
+ const section=statsElement('section');
+ section.append(statsElement('h2','Parcours · Cycle en cours'));
+ const {wrap,body}=statsTable(['Niveau',...pathOrder.map(stage=>exerciseNames[stage])]);
+ for(const run of runs){
+  const row=body.insertRow(),level=statsElement('th','Niveau '+(run[0].level??1));level.scope='row';row.append(level);
+  for(const stage of pathOrder){
+   const session=run.find(v=>v.stage===stage&&stageObjectivesForHistory(v));
+   row.insertCell().textContent=session?session.correct+'/'+session.total:'—';
+  }
+ }
+ section.append(wrap);root.append(section);
+}
+function drawFreeScores(root,visits){
+ const groups=new Map();
+ for(const visit of visits){
+  if(!isStatsSession(visit,'vision')||!pathOrder.includes(visit.stage)||visit.total!==(visit.stage===6?6:limit))continue;
+  const key=[visit.level??1,visit.exposure??0,visit.stage].join('|');
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(visit);
+ }
+ const section=statsElement('section');
+ section.append(statsElement('h2','Jeu libre'));
+ if(!groups.size){
+  section.append(statsElement('p','Aucune série terminée.','muted'));
+  root.append(section);return;
+ }
+ const {wrap,body}=statsTable(['Épreuve','Dernière série','Dernières séries','Prochain galon']);
+ const ordered=[...groups].sort((a,b)=>{
+  const left=a[1][0],right=b[1][0];
+  return pathOrder.indexOf(left.stage)-pathOrder.indexOf(right.stage)||(left.exposure??0)-(right.exposure??0)||(left.level??1)-(right.level??1);
+ });
+ const withDelete=new Set();
+ for(const [key,list] of ordered){
+  const last=list.at(-1),exposure=last.exposure??0,stage=last.stage;
+  const tr=body.insertRow();tr.className='stats-free-row';
+  const label=statsElement('th',exerciseNames[stage]);label.scope='row';
+  if(!exposure)label.append(statsElement('small','Pièces visibles'));
+  if(!withDelete.has(stage)){
+   const remove=statsElement('button','×','history-x');
+   remove.type='button';remove.setAttribute('aria-label','Supprimer l’historique de '+exerciseNames[stage]);
+   remove.onclick=()=>removeHistory('free',null,stage);
+   label.append(remove);withDelete.add(stage);
+  }
+  tr.append(label);
+  const score=tr.insertCell();score.append(statsElement('strong',last.correct+'/'+last.total));
+  if(exposure)score.append(statsElement('small',durationName(exposure)+' d’exposition'));
+  else if(Number.isFinite(last.ms)&&last.correct)score.append(statsElement('small',responseDuration(last.ms)+' sur positions exactes'));
+  const history=tr.insertCell(),series=statsElement('div',undefined,'stats-series');
+  for(const visit of list.slice(-3)){
+   const point=statsElement('span'),track=statsElement('i'),fill=statsElement('span');
+   track.setAttribute('aria-hidden','true');fill.style.height=100*visit.correct/visit.total+'%';track.append(fill);
+   point.append(track,statsElement('small',visit.correct+'/'+visit.total));series.append(point);
+  }
+  history.append(series);
+  const rank=Math.max(saved.retainedRewards?.[key]?.rank??0,...list.map(medalRank)),goal=tr.insertCell();
+  if(rank>=3)goal.append(statsElement('strong','3 galons acquis'));
+  else{
+   const target=rank===0?Math.ceil(.65*last.total):rank===1?(stage===6?5:Math.ceil(.85*last.total)):last.total;
+   goal.append(statsElement('strong',target+'/'+last.total+' à réussir','stats-goal'),
+    statsElement('small',['1ᵉʳ galon','2ᵉ galon','3ᵉ galon · sans fausse alerte'][rank]));
+  }
+ }
+ section.append(wrap);root.append(section);
+}
+function drawStats(){
+ const root=get('stats'),initial=saved.pgnComparison??saved.baseline;
+ const runs=completedPathRuns(saved.visits.filter(currentPathVisit));
+ const options=new Map([['none',{name:'Aucun bilan'}],['',{name:'Cycle en cours',runs}]]);
+ if(initial)options.set('initial',{name:'Bilan initial',initial});
+ for(const archive of (saved.archives??[]).slice().reverse()){
+  options.set('archive:'+archive.date,{name:'Cycle du '+new Date(archive.date).toLocaleString('fr',{dateStyle:'short',timeStyle:'short'}),archive,runs:completedPathRuns(archive.visits??[])});
+ }
+ for(const [id,panel,fallback] of [
+  ['compare-cycle','compare-report',initial?'initial':[...options.keys()].find(key=>key.startsWith('archive:'))??'none'],
+  ['cycle','cycle-report','']
+ ]){
+  const select=get(id),previous=select.selectedIndex===-1?null:select.value;
+  select.replaceChildren(...[...options].map(([value,option])=>new Option(option.name,value)));
+  select.value=options.has(previous)?previous:fallback;
+  drawStatsReport(get(panel),select.value==='none'?null:options.get(select.value));
+ }
+ root.replaceChildren();
+ drawPathScores(root,runs);
+ drawFreeScores(root,saved.visits);
+}
+
 function accuracySummary(rows){
  const sum=key=>rows.reduce((total,row)=>total+(Number.isFinite(row[key])?row[key]:0),0);
  const scored=rows.filter(row=>Number.isFinite(row.found)&&Number.isFinite(row.expected));
@@ -1798,10 +1895,10 @@ function isStatsSession(visit, filter='all') {
  if(!visit||!['assessment','train','vision'].includes(visit.mode)||!Number.isInteger(visit.total)||visit.total<=0||!Number.isInteger(visit.correct)||visit.correct<0||visit.correct>visit.total)return false;
  return filter==='all'||(visit.mode==='vision'?'vision':'train')===filter;
 }
-for(const button of get('stats-modes').querySelectorAll('button')){
+for(const button of get('stats-axes').querySelectorAll('button')){
  button.addEventListener('click',()=>{
-  statsMode=button.dataset.statsMode;
-   for(const choice of get('stats-modes').querySelectorAll('button'))choice.setAttribute('aria-pressed',String(choice===button));
+  statsAxis=button.dataset.axis;
+  for(const choice of get('stats-axes').querySelectorAll('button'))choice.setAttribute('aria-pressed',String(choice===button));
   drawStats();
  });
 }
@@ -2089,7 +2186,7 @@ get('replace-pgn').addEventListener('change',async event=>{
   const previous={bank:player.bank,useBank:player.useBank,pgnComparison:player.pgnComparison,diagnostic:player.diagnostic,pgnIdentity:player.pgnIdentity};
   Object.assign(player,{
    bank:candidate.bank,useBank:candidate.bank.length>0,diagnostic:candidate.diagnostic,pgnIdentity:identity,
-   pgnComparison:{games:report.matched,analysed:report.audited,axes:report.baseline,blunders:report.blunders,mistakes:report.mistakes}
+   pgnComparison:{games:report.matched,analysed:report.audited,axes:report.baseline,visionErrors:report.visionErrors,blunders:report.blunders,mistakes:report.mistakes}
   });
   if(!persist()){
    Object.assign(player,previous);
@@ -2099,8 +2196,7 @@ get('replace-pgn').addEventListener('change',async event=>{
    refreshProfiles();
    start(mode);
    get('progress').open=true;
-   get('progress-filters').open=true;
-   get('cycle').value='initial';
+   get('compare-cycle').value='initial';
    drawStats();
    status.textContent=report.matched+' parties du profil · '+report.audited+' analysées · '+candidate.bank.length+' positions.';
   }
@@ -2262,7 +2358,7 @@ function drawRewards(){
 }
 get('open-rewards').addEventListener('click',()=>{rewardLevel=Math.min(sessionLevel,freeAvailableLevel());drawRewards();get('rewards').showModal();});
 get('open-account').addEventListener('click',()=>get('account').showModal());
-get('cycle').addEventListener('change',()=>{drawStats();});
+for(const id of ['compare-cycle','cycle'])get(id).addEventListener('change',drawStats);
 get('restart-stage').addEventListener('click',()=>{
  if(mode==='train'&&!flashChallenge&&results.length>0&&results.length<queue.length)recordResult(true);
  start('train');get('action').focus();
@@ -2322,6 +2418,7 @@ get('archive-cycle').addEventListener('click',()=>{
  saved.seen={};
  saved.levelSlots={};
  saved.path=pathState({});
+ get('compare-cycle').selectedIndex=-1;
  get('cycle').value='';
  const stored=persist();
  start(mode);
