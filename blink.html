@@ -758,7 +758,7 @@ function progressPath(player, objectives, axes) {
  return passed;
 }
 // Exposure is in milliseconds. Free play accumulates the timings introduced so far.
-const levelTiming=[0,0,5000,4500,4000,3500,3000,2500,2000,1500];
+const levelTiming=[0,8000,6000,4500,4000,3500,3000,2500,2000,1500];
 const freeUnlocks=[[0],[5000],[4500],[4000],[3500],[3000],[2500],[2000],[1500],[1000,500]];
 const freeTimings=level=>freeUnlocks.slice(0,level).flat();
 const freeAvailableLevel=()=>Math.min(maxLevel,completedLevel()+1);
