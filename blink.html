@@ -461,7 +461,7 @@ async function addPGN(file, player, nickname, chessLoader = () => import('https:
  const games = pgn.split(/\n[\t ]*\n(?=\s*\[[A-Z][A-Za-z0-9_]*\s+")/).filter(Boolean);
  const unique = new Map(player.bank.map(item=>[item.fen+' '+item.white,item]));
  let read=0, skipped=0, matched=0;
- const audit={games:0,counts:{},axes:{}};const seenGames=new Set();
+ const audit={games:0,counts:{},axes:{},blunders:0,mistakes:0};const seenGames=new Set();
  const originalSize=unique.size;
  for (const game of games.slice(0,250)) {
   if (read % 8 === 0) await new Promise(resolve=>setTimeout(resolve,0));
@@ -509,7 +509,7 @@ async function addPGN(file, player, nickname, chessLoader = () => import('https:
  if(matched<minimum)throw Error(matched+'/'+minimum+' parties distinctes pour '+nickname+'.');
  player.bank=[...unique.values()];
  if(audit.games>=50) player.diagnostic={...audit,annotated:true};
- return {read,skipped,matched,baseline:audit.axes,audited:audit.games,added:unique.size-originalSize,remaining:Math.max(0,games.length-250)};
+ return {read,skipped,matched,baseline:audit.axes,audited:audit.games,blunders:audit.blunders,mistakes:audit.mistakes,added:unique.size-originalSize,remaining:Math.max(0,games.length-250)};
 }
 
 function motif(piece, from, to) {
@@ -530,7 +530,7 @@ function freeCaptures(board) {
 }
 
 function mainlineAnnotations(pgn, moves) {
- const marked = new Set();
+ const marked = new Set(),mistakes=new Set();
  let depth=0, ply=-1, analysed=false;
  const body=pgn.replace(/^\s*\[[^\r\n]*\]\s*$/gm,'');
  for(const match of body.matchAll(/\{[^}]*\}|;[^\n]*|[()]|\$\d+|[!?]+|[^\s{}();$!?]+/g)) {
@@ -541,18 +541,22 @@ function mainlineAnnotations(pgn, moves) {
   if(token.startsWith('{') || token.startsWith(';')) {
    if(/\[%eval\s+(?:[+-]?\d+(?:\.\d+)?|#[+-]?\d+)\s*\]/i.test(token)) analysed=true;
    if(ply>=0 && /\bBlunder[.!?,]?\s/i.test(token)) marked.add(ply);
+   if(ply>=0 && /\bMistake[.!?,]?\s/i.test(token)) mistakes.add(ply);
    continue;
   }
   if(ply>=0 && (token==='$4'||token==='??')) {marked.add(ply);continue;}
+  if(ply>=0 && (token==='$2'||token==='?')) {mistakes.add(ply);continue;}
   const san=token.replace(/^\d+\.+/,'').replace(/0/g,'O');
   if(san && moves[ply+1]?.san.replace(/[+#]$/,'')===san.replace(/[+#]$/,'')) ply++;
  }
- return {analysed:analysed||marked.size>0,marked};
+ return {analysed:analysed||marked.size>0||mistakes.size>0,marked,mistakes};
 }
 
 function auditGame(moves, side, Chess, audit, annotations) {
  if(side==='both') return;
  audit.games++;
+ for(const i of annotations.marked)if(moves[i]?.color===side)audit.blunders++;
+ for(const i of annotations.mistakes)if(!annotations.marked.has(i)&&moves[i]?.color===side)audit.mistakes++;
  for(let i=0;i+1<moves.length;i++) {
   const move=moves[i], reply=moves[i+1];
   if(move.color!==side) continue;
@@ -1612,6 +1616,11 @@ function drawStats() {
   const summary=document.createElement('p');
   summary.textContent='Parties Lichess · '+pgn.games+' parties · '+pgn.analysed+' analysées';
   root.append(summary);
+  if(Number.isInteger(pgn.blunders)&&Number.isInteger(pgn.mistakes)){
+   const annotations=document.createElement('p');
+   annotations.textContent=pgn.blunders+' gaffes · '+pgn.mistakes+' erreurs annotées par Lichess';
+   root.append(annotations);
+  }
   if(pgn.axes&&Object.keys(pgn.axes).length){
    const details=document.createElement('div');
    drawVolumes([{scoreVersion:2,axes:pgn.axes}],details,true);
@@ -1737,7 +1746,7 @@ get('login-form').onsubmit=async event=>{
    const candidate=existing?structuredClone(existing):blankProfile(name);
    if(file){
     const report=await addPGN(file,candidate,name,undefined,50);
-    candidate.baseline={games:report.matched,analysed:report.audited,axes:report.baseline};
+    candidate.baseline={games:report.matched,analysed:report.audited,axes:report.baseline,blunders:report.blunders,mistakes:report.mistakes};
     candidate.useBank=Boolean(candidate.bank.length);
    }
    candidate.pinHash=hash;
@@ -1784,7 +1793,7 @@ get('replace-pgn').addEventListener('change',async event=>{
   const previous={bank:player.bank,useBank:player.useBank,pgnComparison:player.pgnComparison,diagnostic:player.diagnostic};
   Object.assign(player,{
    bank:candidate.bank,useBank:candidate.bank.length>0,diagnostic:candidate.diagnostic,
-   pgnComparison:{games:report.matched,analysed:report.audited,axes:report.baseline}
+   pgnComparison:{games:report.matched,analysed:report.audited,axes:report.baseline,blunders:report.blunders,mistakes:report.mistakes}
   });
   if(!persist()){
    Object.assign(player,previous);
