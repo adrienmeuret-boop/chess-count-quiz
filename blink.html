@@ -209,7 +209,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
    <h3 id="account-profile-heading">Connexion sur cet appareil</h3>
    <form id="login-form"><label class="account-field">Pseudo Lichess<input id="nickname" required maxlength="32" autocomplete="username"></label>
    <label class="account-field">Code à trois chiffres<input id="pin" type="password" inputmode="numeric" pattern="[0-9]{2,3}" maxlength="3" required autocomplete="off"></label>
-   <label id="first-file" class="account-field">PGN facultatif · 50 parties minimum pour le bilan initial<input type="file" id="signup-pgn" accept=".pgn"></label>
+   <label id="first-file" class="account-field">PGN facultatif · 50 parties minimum pour le bilan initial<input type="file" id="signup-pgn"></label>
    <button id="login-submit">Se connecter</button></form>
    <button id="logout" type="button" hidden>Se déconnecter</button>
   </section>
@@ -217,8 +217,8 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
    <h3 id="account-bank-heading">Banque de parties</h3>
    <label class="account-field" for="bank">Banque active<select id="bank"><option value="base">Banque d’origine</option><option value="personal">Mes parties</option></select></label>
    <label class="account-field" for="pgn-identity">Pseudo dans le PGN (obligatoire)<input id="pgn-identity" required maxlength="64"></label>
-   <label class="account-field" for="pgn">Ajouter un PGN<input type="file" id="pgn" accept=".pgn,text/plain,application/x-chess-pgn"></label>
-   <label class="account-field" for="replace-pgn">Importer un PGN pour un nouveau diagnostic<input type="file" id="replace-pgn" accept=".pgn,text/plain,application/x-chess-pgn"></label>
+   <label class="account-field" for="pgn">Ajouter un PGN<input type="file" id="pgn"></label>
+   <label class="account-field" for="replace-pgn">Importer un PGN pour un nouveau diagnostic<input type="file" id="replace-pgn"></label>
   </section>
   <section class="account-group" aria-labelledby="account-backup-heading">
    <h3 id="account-backup-heading">Sauvegarde du profil</h3>
