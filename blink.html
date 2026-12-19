@@ -759,7 +759,9 @@ function progressPath(player, objectives, axes) {
 }
 // Exposure is in milliseconds. Free play accumulates the timings introduced so far.
 const levelTiming=[0,0,5000,4500,4000,3500,3000,2500,2000,1500];
-const freeTimings=n=>[...new Set([...levelTiming.slice(0,n),...(n===10?[1000,500]:[])])];
+const freeUnlocks=[[0],[5000],[4500],[4000],[3500],[3000],[2500],[2000],[1500],[1000,500]];
+const freeTimings=level=>freeUnlocks.slice(0,level).flat();
+const freeAvailableLevel=()=>Math.min(maxLevel,completedLevel()+1);
 let freeLevel=1,sessionLevel=1,rewardLevel=1;
 function currentPathVisit(visit){
  return !saved.pathBaselineSince||Boolean(visit.date&&visit.date>=saved.pathBaselineSince);
@@ -777,7 +779,7 @@ function choosePathLevel(level){
  persist();start('train');
 }
 function levelPicker(){
- const select=get('play-level'),max=mode==='vision'?Math.max(1,completedLevel()):Math.min(10,completedLevel()+1);
+ const select=get('play-level'),max=mode==='vision'?freeAvailableLevel():Math.min(maxLevel,completedLevel()+1);
  select.replaceChildren();
  for(let n=1;n<=max;n++){const option=document.createElement('option');option.value=String(n);option.textContent='Niveau '+n;select.append(option);}
  select.value=String(sessionLevel);select.hidden=mode!=='train';
@@ -832,10 +834,10 @@ function start(nextMode, challenge=null, selectedExposure=Number(get('duration')
  results = [];
  const path=pathState(saved);
  stage=mode==='test'?2:mode==='train'?(flashChallenge?.stage??path.stage):Number(get('exercise').value)||1;
- freeLevel=Math.min(freeLevel,Math.max(1,completedLevel()));
+ freeLevel=Math.min(freeLevel,freeAvailableLevel());
  sessionLevel=mode==='vision'?freeLevel:path.level;levelPicker();
  const duration=get('duration');
- const allowed=mode==='vision'?freeTimings(Math.max(1,completedLevel())):exposureSteps;
+ const allowed=mode==='vision'?freeTimings(freeAvailableLevel()):exposureSteps;
  const chosen=allowed.includes(selectedExposure)?selectedExposure:0;
  duration.replaceChildren(...allowed.map(ms=>new Option(durationName(ms),String(ms))));
  duration.value=String(chosen);
@@ -1807,7 +1809,7 @@ get('play-level').addEventListener('change',()=>{const n=Number(get('play-level'
 get('duration').addEventListener('change',()=>{
  const ms=Number(get('duration').value);
  if(mode==='vision'){
-  const required=ms<=1000&&ms>0?10:Math.max(1,levelTiming.indexOf(ms)+1);
+  const required=Math.max(1,freeUnlocks.findIndex(times=>times.includes(ms))+1);
   freeLevel=required;
  }
  start(mode,null,ms);
@@ -2173,6 +2175,7 @@ function drawRewards(){
  const root=get('reward-levels');root.replaceChildren();
  const earnedLevel=completedLevel();
  const unlocked=Math.max(1,earnedLevel);
+ const available=freeAvailableLevel();
  get('reward-grade-level').textContent='· Niveau '+unlocked;
  const grade=document.createElement('div');
  grade.className='badge-levels reward-grade';
@@ -2193,8 +2196,8 @@ function drawRewards(){
   if(n===unlocked)continue;
   const button=document.createElement('button');button.className='level-badge';button.type='button';button.textContent=String(n);button.style.setProperty('--flag-hue',String(levelHues[n-1]));
   button.setAttribute('aria-label','Récompenses du niveau '+n);button.setAttribute('aria-pressed',String(n===rewardLevel));
-  const earned=n<=earnedLevel;button.disabled=!earned;
-  button.textContent=earned?String(n):'';button.title='Niveau '+n+(earned?'':' · à valider');
+  const earned=n<=earnedLevel;button.disabled=n>available;
+  button.textContent=n<=available?String(n):'';button.title='Niveau '+n+(earned?'':' · à valider');
   drawFlag(button,earned?n:0);
   button.dataset.complete=String(earned);button.onclick=()=>{rewardLevel=n;drawRewards();};badges.append(button);
  }
@@ -2219,13 +2222,13 @@ function drawRewards(){
    b.append(heraldry(st,rewardLevel,rank));
    if(record){const detail=document.createElement('small');detail.textContent=record;b.append(detail);}
    b.setAttribute('aria-label',exerciseNames[st]+', niveau '+rewardLevel+', '+timing.textContent+', '+(['sans médaille','bronze','argent','or'][rank]));
-   b.disabled=rewardLevel>unlocked;b.onclick=()=>launchReward(()=>{freeLevel=rewardLevel;get('exercise').value=String(st);start('vision',null,ms);});
+   b.disabled=rewardLevel>available;b.onclick=()=>launchReward(()=>{freeLevel=rewardLevel;get('exercise').value=String(st);start('vision',null,ms);});
    row.insertCell().append(b);
   }
  }
  root.append(table,rewardRules());
 }
-get('open-rewards').addEventListener('click',()=>{rewardLevel=Math.min(sessionLevel,Math.max(1,completedLevel()));drawRewards();get('rewards').showModal();});
+get('open-rewards').addEventListener('click',()=>{rewardLevel=Math.min(sessionLevel,freeAvailableLevel());drawRewards();get('rewards').showModal();});
 get('open-account').addEventListener('click',()=>get('account').showModal());
 get('cycle').addEventListener('change',()=>{drawStats();});
 get('restart-stage').addEventListener('click',()=>{
