@@ -217,13 +217,26 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 #reward-levels>.reward-grid .reward-cell small{white-space:nowrap;line-height:1.15;font-variant-numeric:tabular-nums}
 #reward-levels>.reward-grid thead th{padding:0 2px}
 .reward-rules{max-width:480px;margin:12px auto 0;color:#c4bbb1;font-size:clamp(.58rem,2.65vw,.78rem);line-height:1.45;text-align:center;white-space:nowrap}
+#sync-login-form{display:grid;gap:8px}#sync-login-form[hidden]{display:none}#sync-switch{background:transparent;border-color:transparent;text-decoration:underline}
 </style>
 
 <dialog id="account" aria-labelledby="account-title">
  <div class="account-heading"><h2 id="account-title">Mon compte</h2><form method="dialog"><button>Fermer</button></form></div>
  <div class="account-grid">
+  <section class="account-group" aria-labelledby="sync-heading">
+   <h3 id="sync-heading">Compte Blink</h3>
+   <form id="sync-login-form">
+    <label class="account-field">Adresse e-mail<input id="sync-email" type="email" autocomplete="username" required></label>
+    <label class="account-field">Mot de passe<input id="sync-password" type="password" autocomplete="current-password" required></label>
+    <button id="sync-submit" type="submit">Se connecter</button>
+    <button id="sync-switch" type="button">Créer un compte</button>
+   </form>
+   <button id="sync-profile" type="button" hidden>Synchroniser ce profil</button>
+   <button id="sync-sign-out" type="button" hidden>Déconnecter le compte Blink</button>
+   <p id="sync-status" role="status"></p>
+  </section>
   <section class="account-group" aria-labelledby="account-profile-heading">
-   <h3 id="account-profile-heading">Connexion sur cet appareil</h3>
+   <h3 id="account-profile-heading">Profil sur cet appareil</h3>
    <form id="login-form"><label class="account-field">Pseudo Lichess<input id="nickname" required maxlength="32" autocomplete="username"></label>
    <label class="account-field">Code à trois chiffres<input id="pin" type="password" inputmode="numeric" pattern="[0-9]{2,3}" maxlength="3" required autocomplete="off"></label>
    <label id="first-file" class="account-field">PGN facultatif · 50 parties minimum pour le bilan initial<input type="file" id="signup-pgn"></label>
@@ -237,18 +250,6 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
    <label class="account-field" for="pgn-identity">Pseudo dans le PGN (obligatoire)<input id="pgn-identity" required maxlength="64"></label>
    <label class="account-field" for="pgn">Ajouter un PGN<input type="file" id="pgn"></label>
    <label class="account-field" for="replace-pgn">Importer un PGN pour un nouveau diagnostic<input type="file" id="replace-pgn"></label>
-  </section>
-  <section class="account-group" aria-labelledby="sync-heading">
-   <h3 id="sync-heading">Compte parent</h3>
-   <form id="sync-login-form">
-    <label class="account-field">Adresse e-mail<input id="sync-email" type="email" autocomplete="username" required></label>
-    <label class="account-field">Mot de passe<input id="sync-password" type="password" autocomplete="current-password" required></label>
-    <button type="submit" value="login">Connecter le compte parent</button>
-    <button type="submit" value="signup">Créer le compte parent</button>
-   </form>
-   <button id="sync-profile" type="button" hidden>Synchroniser ce profil</button>
-   <button id="sync-sign-out" type="button" hidden>Déconnecter le compte parent</button>
-   <p id="sync-status" role="status"></p>
   </section>
   <section class="account-group" aria-labelledby="account-backup-heading">
    <h3 id="account-backup-heading">Sauvegarde du profil</h3>
@@ -1907,20 +1908,35 @@ async function syncSelectedProfile(){
  syncLinks.set(key,{revision:1,pending:Promise.resolve()});
  queueCloudSave(profile);
 }
+let creatingBlinkAccount=false;
+function setAccountFormMode(creating){
+ creatingBlinkAccount=creating;
+ const password=get('sync-password');
+ password.value='';
+ password.autocomplete=creating?'new-password':'current-password';
+ get('sync-submit').textContent=creating?'Créer mon compte':'Se connecter';
+ get('sync-switch').textContent=creating?'J’ai déjà un compte':'Créer un compte';
+}
+get('sync-switch').onclick=()=>{
+ setAccountFormMode(!creatingBlinkAccount);
+ syncStatus('');
+ get('sync-email').focus();
+};
 get('sync-login-form').onsubmit=async event=>{
  event.preventDefault();
- const form=event.currentTarget,action=event.submitter?.value;
+ const form=event.currentTarget,creating=creatingBlinkAccount;
  const email=get('sync-email').value.trim(),password=get('sync-password').value;
  for(const button of form.querySelectorAll('button'))button.disabled=true;
  try{
   const client=await syncClient();
-  const result=action==='signup'
+  const result=creating
    ? await client.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}})
    : await client.auth.signInWithPassword({email,password});
   if(result.error)throw result.error;
   setSyncSession(result.data.session);
   form.reset();
-  syncStatus(result.data.session?'Compte parent connecté. Ouvre un profil pour le synchroniser.':'Confirme ton adresse depuis le message Supabase, puis connecte-toi ici.');
+  setAccountFormMode(false);
+  syncStatus(result.data.session?'Compte Blink connecté.':'Confirme ton adresse e-mail, puis connecte-toi.');
  }catch(error){syncStatus(error.message);}
  finally{for(const button of form.querySelectorAll('button'))button.disabled=false;}
 };
@@ -1929,7 +1945,7 @@ get('sync-sign-out').onclick=async()=>{
   const {error}=await (await syncClient()).auth.signOut();
   if(error)throw error;
   setSyncSession(null);
-  syncStatus('Compte parent déconnecté.');
+  syncStatus('Compte Blink déconnecté.');
  }catch(error){syncStatus(error.message);}
 };
 get('sync-profile').onclick=async event=>{
