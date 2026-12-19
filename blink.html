@@ -758,8 +758,8 @@ function progressPath(player, objectives, axes) {
  return passed;
 }
 // Exposure is in milliseconds. Free play accumulates the timings introduced so far.
-const levelTiming=[0,0,8000,6000,4500,3500,3000,2500,2000,1500];
-const freeUnlocks=[[0],[5000],[4500],[4000],[3500],[3000],[2500],[2000],[1500],[1000,500]];
+const levelTiming=[0,0,10000,8000,6500,5000,4000,3000,2200,1500];
+const freeUnlocks=levelTiming.map((ms,index)=>index>0&&ms===levelTiming[index-1]?[]:[ms]);
 const freeTimings=level=>freeUnlocks.slice(0,level).flat();
 const freeAvailableLevel=()=>Math.min(maxLevel,completedLevel()+1);
 let freeLevel=1,sessionLevel=1,rewardLevel=1;
@@ -816,8 +816,12 @@ function levelBank(bank,stage,level){
   const one=ranked.filter(x=>x.load===1),several=ranked.filter(x=>x.load>=2&&x.load<=3);
   return [...one.slice(0,30),...several.slice(0,15)].map(x=>x.item);
  }
- if(stage===2&&level===1){
-  const easy=ranked.filter(row=>row.targets<=2&&row.load<=5);
+ if(stage===1&&level===2){
+  const easier=ranked.filter(row=>row.load<=4);
+  if(easier.length>=limit)return easier.slice(0,48).map(row=>row.item);
+ }
+ if(stage===2&&level<=2){
+  const easy=ranked.filter(row=>row.targets<=level+1&&row.load<=level+4);
   return easy.map(row=>row.item);
  }
  const width=Math.min(48,ranked.length);
@@ -864,7 +868,7 @@ function start(nextMode, challenge=null, selectedExposure=Number(get('duration')
  let bank=(saved.useBank&&saved.bank.length?saved.bank:defaultBank).filter(suitable);
  if(!bank.length)bank=defaultPool.slice();
  const standard=mode==='train'&&!challenge;
- const seriesLimit=standard&&stage===2&&path.level===1?6:limit;
+ const seriesLimit=standard&&stage===2?Math.min(limit,4+2*path.level):limit;
  if(mode==='vision'||mode==='train'&&(!path.complete||challenge)){
   const candidates=levelBank(bank,stage,sessionLevel);
   bank=candidates.length>=seriesLimit?candidates:levelBank([...bank,...defaultPool],stage,sessionLevel);
