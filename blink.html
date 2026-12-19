@@ -172,8 +172,10 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
  .reward-grid .reward-cell,.reward-grid .reward-cell:hover{background:transparent;border:0;box-shadow:none;color:inherit}.reward-grid .reward-cell svg{height:40px;width:40px;flex-shrink:0}.reward-grid .reward-cell:disabled{opacity:.72}
  .badge-levels .level-badge{isolation:isolate;position:relative;background:transparent;color:white;border:0;min-height:34px}
  .level-badge .flag-outline{position:absolute;inset:1px;width:calc(100% - 2px);height:calc(100% - 2px);overflow:visible;pointer-events:none;z-index:-1}
- .flag-outline polygon{fill:#111;stroke:#747474;stroke-width:1.5px;stroke-linejoin:round;vector-effect:non-scaling-stroke}
- .level-badge[data-complete=true] .flag-outline polygon{fill:hsl(var(--flag-hue) 55% 36%)}
+ .flag-outline .flag-edge{fill:#111;stroke:#747474;stroke-width:1.5px;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+ .level-badge[data-complete=true] .flag-edge{fill:hsl(var(--flag-hue) 46% 24%);stroke:hsl(var(--flag-hue) 50% 70%)}
+.flag-outline .flag-inset{stroke:hsl(var(--flag-hue) 62% 76% / .72);stroke-width:.7px;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.level-badge[data-complete=true]{text-shadow:0 1px 2px #131015}
  .level-badge[aria-pressed=true]{text-decoration:underline;text-underline-offset:2px}.history-controls{display:flex;flex-wrap:wrap;gap:6px}.assessment-history li{display:flex;align-items:center;gap:5px}.assessment-history li>button:first-child{flex:1}
  .prompt-king{background:none;border:0;border-radius:0;margin:0 .12em;height:1.28em;width:1.28em;vertical-align:-.22em}
 .badge-levels .level-badge:disabled{opacity:1}.ornaments{display:block;font-size:.57rem;line-height:1}.reward-grid thead th span{white-space:nowrap}.history-controls{margin-block:12px}.assessment-history li{margin-block:6px}.history-x{width:30px;height:30px;flex:none;padding:0;line-height:1}.progress-controls{align-items:center}
@@ -202,7 +204,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 #rewards-title #reward-grade-level{font-size:.77em;font-weight:500;color:#c4bbb1}
 #reward-levels>.reward-grade{display:grid;grid-template-columns:1fr;margin:12px auto 16px}
 #reward-levels>.reward-grade .level-badge{display:grid;place-items:center;max-width:43px;font-size:1.15rem;font-weight:800;padding-bottom:8px}
-#reward-levels>.reward-grade .flag-outline polygon{stroke:#d9b675;stroke-width:2px}
+#reward-levels>.reward-grade .flag-outline .flag-edge{stroke:#d9b675;stroke-width:2px}
 #reward-levels>.reward-gallery{grid-template-columns:repeat(5,minmax(0,1fr));gap:7px 12px;max-width:360px;margin:0 auto 16px}
 #reward-levels>.reward-gallery .level-badge{max-width:30px;font-weight:750}
 @media(min-width:761px){#reward-levels>.reward-gallery .level-badge{max-width:36px}}
@@ -1940,6 +1942,7 @@ const flagHems = [
  "100% 75%,87% 68%,78% 92%,63% 70%,50% 99%,37% 70%,22% 92%,13% 68%,0 75%",
  "100% 99%,84% 78%,84% 62%,67% 82%,50% 99%,33% 82%,16% 62%,16% 78%,0 99%"
 ];
+let flagGradientSequence=0;
 function drawFlag(flag,level){
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
  svg.setAttribute('class','flag-outline');
@@ -1949,7 +1952,31 @@ function drawFlag(flag,level){
  const shape=document.createElementNS(svg.namespaceURI,'polygon');
  const hem=level?flagHems[level-1]:'100% 76%,50% 100%,0 76%';
  shape.setAttribute('points','0 0,100 0,'+hem.replaceAll('%',''));
+ shape.setAttribute('class','flag-edge');
  svg.append(shape);
+ if(level){
+  const gradient=document.createElementNS(svg.namespaceURI,'linearGradient');
+  const id='flag-shade-'+(++flagGradientSequence);
+  gradient.setAttribute('id',id);
+  gradient.setAttribute('x1','0%');
+  gradient.setAttribute('y1','0%');
+  gradient.setAttribute('x2','100%');
+  gradient.setAttribute('y2','100%');
+  const hue=levelHues[level-1];
+  for(const [offset,light] of [[0,70],[30,51],[65,39],[100,25]]){
+   const stop=document.createElementNS(svg.namespaceURI,'stop');
+   stop.setAttribute('offset',offset+'%');
+   stop.setAttribute('stop-color','hsl('+hue+' 58% '+light+'%)');
+   gradient.append(stop);
+  }
+  const defs=document.createElementNS(svg.namespaceURI,'defs');
+  defs.append(gradient);
+  const inset=shape.cloneNode();
+  inset.setAttribute('class','flag-inset');
+  inset.setAttribute('transform','translate(8 6) scale(.84 .86)');
+  inset.setAttribute('fill','url(#'+id+')');
+  svg.append(defs,inset);
+ }
  flag.append(svg);
 }
 function heraldry(stage,level,rank){
