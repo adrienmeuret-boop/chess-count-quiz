@@ -232,6 +232,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .reward-rules{max-width:480px;margin:12px auto 0;color:#c4bbb1;font-size:clamp(.58rem,2.65vw,.78rem);line-height:1.45;text-align:center;white-space:nowrap}
 #sync-login-form{display:grid;gap:8px}#sync-login-form[hidden]{display:none}#sync-switch,#forgot-password{background:transparent;border-color:transparent;text-decoration:underline}
 #stats-axes{margin:8px 0}
+#progress{min-width:0}
 .stats-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .stats-comparison>div{min-width:0}
 .stats-comparison select{width:100%;font-size:clamp(.85rem,2.4vw,1.18rem);font-weight:800;color:#fff}
@@ -260,6 +261,16 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .stats-goal{font-size:1.02rem;color:#fff}
 .stats-free-row .history-x{width:20px;height:20px;margin-block:4px 0}
 @media(max-width:480px){.stats-row.stats-camp{grid-template-columns:minmax(0,1fr);gap:3px}.stats-comparison select{padding-inline:3px}}
+@media(max-width:520px){
+ #free-scores .stats-table{border:0;background:transparent;overflow:visible}
+ #free-scores table,#free-scores tbody{display:block}
+ #free-scores thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ #free-scores tbody{display:grid;gap:8px}
+ #free-scores .stats-free-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px;padding:8px;border:1px solid #494037;border-radius:7px;background:#24211e}
+ #free-scores th,#free-scores td{display:block;min-width:0;padding:2px 3px;border:0;overflow-wrap:anywhere}
+ #free-scores td[data-mobile-label]::before{content:attr(data-mobile-label);display:block;color:#c4bbb1;font-size:.73rem;margin-bottom:3px}
+ #free-scores .stats-free-row .history-x{margin:4px 0 0}
+}
 </style>
 
 <dialog id="account" class="account-compact" aria-labelledby="account-title">
@@ -1822,13 +1833,18 @@ function drawFreeScores(visits){
  const level=Math.min(freeStatsLevel,freeAvailableLevel()),exposure=freeExposure(level),root=get('free-scores');
  levelOptions(get('free-stats-level'),freeAvailableLevel(),level);
  const {wrap,body}=statsTable(['Épreuve','Dernière série','Dernières séries','Prochain galon']);
+ const table=body.closest('table');
+ table.setAttribute('role','table');
+ for(const rowGroup of [table.tHead,body])rowGroup.setAttribute('role','rowgroup');
+ table.tHead.rows[0].setAttribute('role','row');
+ for(const cell of table.tHead.rows[0].cells)cell.setAttribute('role','columnheader');
  const archived=(saved.archives??[]).flatMap(cycle=>cycle.visits??[]);
  for(const stage of pathOrder){
   const key=[level,exposure,stage].join('|');
   const matches=v=>isStatsSession(v,'vision')&&v.stage===stage&&(v.level??1)===level&&v.exposure===exposure&&v.total===freeGalonGoal(stage,1,exposure).total;
   const list=visits.filter(matches),last=list.at(-1);
-  const tr=body.insertRow();tr.className='stats-free-row';
-  const label=statsElement('th',exerciseNames[stage]);label.scope='row';
+  const tr=body.insertRow();tr.className='stats-free-row';tr.setAttribute('role','row');
+  const label=statsElement('th',exerciseNames[stage]);label.scope='row';label.setAttribute('role','rowheader');
   if(!exposure)label.append(statsElement('small','Pièces visibles'));
   if(list.length){
    const remove=statsElement('button','×','history-x');
@@ -1837,10 +1853,12 @@ function drawFreeScores(visits){
    label.append(remove);
   }
   tr.append(label);
-  const score=tr.insertCell();score.append(statsElement('strong',last?last.correct+'/'+last.total:'—'));
+  const score=tr.insertCell();score.setAttribute('role','cell');score.dataset.mobileLabel='Dernière série';
+  score.append(statsElement('strong',last?last.correct+'/'+last.total:'—'));
   if(exposure)score.append(statsElement('small',durationName(exposure)+' d’exposition'));
   else if(Number.isFinite(last?.elapsedMs))score.append(statsElement('small',responseDuration(last.elapsedMs)+' sur la série'));
   const history=tr.insertCell(),series=statsElement('div',undefined,'stats-series');
+  history.setAttribute('role','cell');history.dataset.mobileLabel='Dernières séries';
   for(const visit of list.slice(-3)){
    const point=statsElement('span'),track=statsElement('i'),fill=statsElement('span');
    track.setAttribute('aria-hidden','true');fill.style.height=100*visit.correct/visit.total+'%';track.append(fill);
@@ -1848,6 +1866,7 @@ function drawFreeScores(visits){
   }
   if(list.length)history.append(series);else history.textContent='—';
   const rank=Math.max(saved.retainedRewards?.[key]?.rank??0,...[...archived.filter(matches),...list].map(medalRank)),goal=tr.insertCell();
+  goal.setAttribute('role','cell');goal.dataset.mobileLabel='Prochain galon';
   if(rank>=3)goal.append(statsElement('strong','3 galons acquis'));
   else{
    const next=freeGalonGoal(stage,rank+1,exposure);
