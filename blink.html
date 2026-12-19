@@ -381,7 +381,7 @@ function persist() {
 function refreshProfiles() {
  get('open-account').textContent=saved===guest?'Se connecter':saved.name;
  get('login-form').hidden=saved!==guest;get('logout').hidden=saved===guest;
- get('pgn-identity').value=saved===guest?'':saved.name;
+ get('pgn-identity').value=saved===guest?'':(saved.pgnIdentity??saved.name);
  for(const node of document.querySelectorAll('#account .account-group'))if(!node.contains(get('login-form')))node.hidden=saved===guest&&!node.contains(get('archive-cycle'));
  get('cycle').value='';
  get('cycle-status').textContent='';
@@ -1791,7 +1791,9 @@ get('pgn').addEventListener('change',async event=>{
  get('pgn').disabled=true;
  get('profile-status').textContent='Lecture du PGN…';
  try {
-  const stats=await addPGN(file,player,get('pgn-identity').value);
+  const identity=get('pgn-identity').value.trim();
+  const stats=await addPGN(file,player,identity);
+  player.pgnIdentity=identity;
   if(stats.added) player.useBank=true;
   if (player===saved) { refreshProfiles(); start(mode); }
   if(persist() && player===saved) get('profile-status').textContent=stats.read+' parties rejouées · '+stats.audited+' analysées pour ton côté · '+stats.added+' positions ajoutées · '+stats.skipped+' parties ignorées.'+
@@ -1809,10 +1811,11 @@ get('replace-pgn').addEventListener('change',async event=>{
  status.textContent='Lecture du PGN…';
  try{
   const candidate={name:player.name,bank:[],useBank:false};
-  const report=await addPGN(file,candidate,player.name);
-  const previous={bank:player.bank,useBank:player.useBank,pgnComparison:player.pgnComparison,diagnostic:player.diagnostic};
+  const identity=get('pgn-identity').value.trim();
+  const report=await addPGN(file,candidate,identity);
+  const previous={bank:player.bank,useBank:player.useBank,pgnComparison:player.pgnComparison,diagnostic:player.diagnostic,pgnIdentity:player.pgnIdentity};
   Object.assign(player,{
-   bank:candidate.bank,useBank:candidate.bank.length>0,diagnostic:candidate.diagnostic,
+   bank:candidate.bank,useBank:candidate.bank.length>0,diagnostic:candidate.diagnostic,pgnIdentity:identity,
    pgnComparison:{games:report.matched,analysed:report.audited,axes:report.baseline,blunders:report.blunders,mistakes:report.mistakes}
   });
   if(!persist()){
