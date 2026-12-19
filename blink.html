@@ -65,6 +65,11 @@ main{width:100%;box-sizing:border-box}
 #play-panel [hidden]{display:none!important}
 .play-setup{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--play-space);padding-bottom:var(--play-space);border-bottom:1px solid #51483f}
 .play-setup label{font-size:.9rem;color:#c8bfb5}
+#free-conditions{flex-basis:100%;margin:0;text-align:left;font-size:.85rem}
+.stats-free-heading{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px}
+.stats-free-heading h2{margin:0}
+.stats-free-heading select{width:auto;font-weight:700}
+#free-scores small{display:block;color:#c4bbb1}
 #play-step,#feedback{margin:0;min-height:0}
 #play-step:empty,#feedback:empty,#test-review:empty{display:none}
 .play-actions{display:flex;gap:var(--play-space);margin:0}
@@ -329,8 +334,11 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
  <section id="play-panel" aria-label="Commandes de jeu">
   <div class="play-setup" id="options">
    <label id="exercise-label" for="exercise">Exercice</label><select id="exercise"><option value="6">Cases d’échec</option><option value="1">Attaque/Défense</option><option value="4">Relier</option><option value="2">Balayer échiquier</option></select>
-   <label for="duration">Temps d’exposition</label>
+   <label id="free-level-label" for="free-play-level">Niveau</label>
+   <select id="free-play-level"></select>
+   <label id="duration-label" for="duration">Temps d’exposition</label>
    <select id="duration"><option value="0" selected>Pièces visibles</option></select>
+   <p id="free-conditions" class="muted" aria-live="polite"></p>
   </div>
   <p id="play-step"></p>
   <p id="question" aria-live="polite"></p>
@@ -367,6 +375,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
  </div>
 </div>
 <div id="stats"></div>
+<section id="free-stats"><div class="stats-free-heading"><h2>Jeu libre</h2><select id="free-stats-level" aria-label="Niveau des statistiques du jeu libre"></select></div><div id="free-scores"></div></section>
 </details>
 </div>
 <footer class="stats-reset">
@@ -529,6 +538,9 @@ function pgnMainLine(game){
  return headers.join('\n')+'\n\n'+line.join(' ');
 }
 
+function pgnAssessment(report){
+ return {games:report.matched,analysed:report.audited,axes:report.baseline,visionErrors:report.visionErrors,blunders:report.blunders,mistakes:report.mistakes};
+}
 async function addPGN(file, player, nickname, chessLoader = () => import('https://esm.sh/chess.js@1.4.0'), minimum=1) {
  if (file.size > 5_000_000) throw Error('Fichier trop volumineux. Utilise un PGN de 5 Mo maximum.');
  const identity=nickname.trim().toLowerCase();
@@ -816,10 +828,9 @@ function progressPath(player, objectives, axes) {
 }
 // Exposure is in milliseconds. Free play accumulates the timings introduced so far.
 const levelTiming=[0,0,10000,8000,6500,5000,4000,3000,2200,1500];
-const freeUnlocks=levelTiming.map((ms,index)=>index>0&&ms===levelTiming[index-1]?[]:[ms]);
-const freeTimings=level=>freeUnlocks.slice(0,level).flat();
+const freeExposure=level=>levelTiming[level-1];
 const freeAvailableLevel=()=>Math.min(maxLevel,completedLevel()+1);
-let freeLevel=1,sessionLevel=1,rewardLevel=1;
+let freeLevel=1,freeStatsLevel=1,sessionLevel=1,rewardLevel=1;
 function currentPathVisit(visit){
  return !saved.pathBaselineSince||Boolean(visit.date&&visit.date>=saved.pathBaselineSince);
 }
@@ -835,11 +846,23 @@ function choosePathLevel(level){
  const prior=slots[level];saved.path=prior&&!prior.complete?prior:{...pathState({}),level};
  persist();start('train');
 }
+function levelOptions(select,max,level){
+ select.replaceChildren(...Array.from({length:max},(_,i)=>new Option('Niveau '+(i+1),String(i+1))));
+ select.value=String(level);
+}
 function levelPicker(){
- const select=get('play-level'),max=mode==='vision'?freeAvailableLevel():Math.min(maxLevel,completedLevel()+1);
- select.replaceChildren();
- for(let n=1;n<=max;n++){const option=document.createElement('option');option.value=String(n);option.textContent='Niveau '+n;select.append(option);}
- select.value=String(sessionLevel);select.hidden=mode!=='train';
+ const select=get('play-level'),free=mode==='vision';
+ select.hidden=mode!=='train';
+ if(mode==='train')levelOptions(select,freeAvailableLevel(),sessionLevel);
+ get('free-play-level').hidden=get('free-level-label').hidden=!free;
+ if(free)levelOptions(get('free-play-level'),freeAvailableLevel(),sessionLevel);
+}
+function freeConditions(exercise,level){
+ const ms=freeExposure(level);
+ const duration=ms?durationName(ms)+' d’observation · Puis les pièces sont masquées':'Pièces visibles pendant la réponse';
+ if(exercise===6)return duration+' · '+(level<3?'Un roi à la fois':'Les deux rois ensemble')+' · Jusqu’à '+Math.min(10,2+level)+' coups d’échec par position';
+ if((exercise===4&&level>=4)||(exercise===2&&level>=5))return duration+' · Les deux camps';
+ return duration;
 }
 function flashButton(level,ms) {
  const button=document.createElement('button');
@@ -898,11 +921,15 @@ function start(nextMode, challenge=null, selectedExposure=Number(get('duration')
  freeLevel=Math.min(freeLevel,freeAvailableLevel());
  sessionLevel=mode==='vision'?freeLevel:path.level;levelPicker();
  const duration=get('duration');
- const allowed=mode==='vision'?freeTimings(freeAvailableLevel()):exposureSteps;
- const chosen=allowed.includes(selectedExposure)?selectedExposure:0;
- duration.replaceChildren(...allowed.map(ms=>new Option(durationName(ms),String(ms))));
- duration.value=String(chosen);
- seriesExposure=mode==='train'?levelTiming[sessionLevel-1]:chosen;
+ const chosen=exposureSteps.includes(selectedExposure)?selectedExposure:0;
+ if(mode==='test'){
+  duration.replaceChildren(...exposureSteps.map(ms=>new Option(durationName(ms),String(ms))));
+  duration.value=String(chosen);
+ }
+ seriesExposure=mode==='train'?levelTiming[sessionLevel-1]:mode==='vision'?freeExposure(sessionLevel):chosen;
+ get('duration-label').hidden=duration.hidden=mode!=='test';
+ get('free-conditions').hidden=mode!=='vision';
+ if(mode==='vision')get('free-conditions').textContent=freeConditions(stage,sessionLevel);
  if(stage===6){
   const ranked=kingBank.map(item=>({item,random:Math.random(),seen:saved.seen[item.fen]||0,load:item.moves.length+item.ownChecks.length}));
   const level=sessionLevel;
@@ -1612,7 +1639,7 @@ function recordResult(restarted=false){
 
   const flashObjectives=flashChallenge?stageObjectives(n,results.length,found,expected,falseCount):null;
   if(flashObjectives)pathResult={objectives:flashObjectives,passed:flashObjectives.every(row=>row.met)};
-  saved.visits.push({device:inputDevices.size===1?[...inputDevices][0]:inputDevices.size?'mixed':'unknown',probe:results.find(r=>r.probe)?.ok,scoreVersion:2,flashPassed:flashObjectives?pathResult.passed:undefined,mode,stage,elapsedMs:sum('ms'),level:sessionLevel,exposure:seriesExposure,axes,found,expected,falseCount,emptyResponses:emptyResponses(results),correct:n,total:results.length,date:new Date().toISOString(),
+  saved.visits.push({device:inputDevices.size===1?[...inputDevices][0]:inputDevices.size?'mixed':'unknown',probe:results.find(r=>r.probe)?.ok,scoreVersion:2,flashPassed:flashObjectives?pathResult.passed:undefined,mode,stage,elapsedMs:sum('ms'),level:sessionLevel,exposure:seriesExposure,timedGalon:mode==='vision'&&!seriesExposure||undefined,axes,found,expected,falseCount,emptyResponses:emptyResponses(results),correct:n,total:results.length,date:new Date().toISOString(),
    ms:n?(accurate[Math.floor((n-1)/2)]+accurate[Math.floor(n/2)])/2:null});
   if(mode==='train'&&!flashChallenge){
    const visit=saved.visits.at(-1);
@@ -1661,17 +1688,18 @@ function assessmentPriority(reports) {
  const [piece,direction,distance]=weakest.pattern.split('~');
  return scoreShare(weakest.total-weakest.missed,weakest.total)+' · '+piece+' · '+direction.toLowerCase()+' · '+distance;
 }
-function removeHistory(kind,archive,report){
+function removeHistory(kind,archive,report,level,exposure){
  const list=archive?archive.visits:saved.visits;
- if(kind==='cycle'&&(!archive||!saved.archives.includes(archive))||kind==='free'&&!list.some(v=>v.mode==='vision'&&v.stage===report))return;
- const label=kind==='cycle'?'ce cycle archivé et ses séances':kind==='all'?'toutes les séances de ce profil, y compris les séances archivées':'l’historique de jeu libre pour « '+exerciseNames[report]+' » dans ce cycle';
+ const matches=v=>v.mode==='vision'&&v.stage===report&&(level===undefined||((v.level??1)===level&&v.exposure===exposure));
+ if(kind==='cycle'&&(!archive||!saved.archives.includes(archive))||kind==='free'&&!list.some(matches))return;
+ const label=kind==='cycle'?'ce cycle archivé et ses séances':kind==='all'?'toutes les séances de ce profil, y compris les séances archivées':'l’historique de jeu libre pour « '+exerciseNames[report]+' »'+(level===undefined?'':' au niveau '+level)+' dans ce cycle';
  if(!window.confirm('Supprimer définitivement '+label+' ?'))return;
  const previous=JSON.stringify(saved);
  if(kind==='cycle')saved.archives.splice(saved.archives.indexOf(archive),1);
  else if(kind==='all'){saved.visits=[];for(const cycle of saved.archives??[])cycle.visits=[];}
  else {
   const remaining=list.filter(v=>{
-   if(v.mode!=='vision'||v.stage!==report)return true;
+   if(!matches(v))return true;
    const rank=medalRank(v);
    if(rank){
     const key=[v.level??1,v.exposure,v.stage].join('|');
@@ -1790,57 +1818,45 @@ function drawPathScores(root,runs){
  }
  section.append(wrap);root.append(section);
 }
-function drawFreeScores(root,visits){
- const groups=new Map();
- for(const visit of visits){
-  if(!isStatsSession(visit,'vision')||!pathOrder.includes(visit.stage)||visit.total!==(visit.stage===6?6:limit))continue;
-  const key=[visit.level??1,visit.exposure??0,visit.stage].join('|');
-  if(!groups.has(key))groups.set(key,[]);
-  groups.get(key).push(visit);
- }
- const section=statsElement('section');
- section.append(statsElement('h2','Jeu libre'));
- if(!groups.size){
-  section.append(statsElement('p','Aucune série terminée.','muted'));
-  root.append(section);return;
- }
+function drawFreeScores(visits){
+ const level=Math.min(freeStatsLevel,freeAvailableLevel()),exposure=freeExposure(level),root=get('free-scores');
+ levelOptions(get('free-stats-level'),freeAvailableLevel(),level);
  const {wrap,body}=statsTable(['Épreuve','Dernière série','Dernières séries','Prochain galon']);
- const ordered=[...groups].sort((a,b)=>{
-  const left=a[1][0],right=b[1][0];
-  return pathOrder.indexOf(left.stage)-pathOrder.indexOf(right.stage)||(left.exposure??0)-(right.exposure??0)||(left.level??1)-(right.level??1);
- });
- const withDelete=new Set();
- for(const [key,list] of ordered){
-  const last=list.at(-1),exposure=last.exposure??0,stage=last.stage;
+ const archived=(saved.archives??[]).flatMap(cycle=>cycle.visits??[]);
+ for(const stage of pathOrder){
+  const key=[level,exposure,stage].join('|');
+  const matches=v=>isStatsSession(v,'vision')&&v.stage===stage&&(v.level??1)===level&&v.exposure===exposure&&v.total===freeGalonGoal(stage,1,exposure).total;
+  const list=visits.filter(matches),last=list.at(-1);
   const tr=body.insertRow();tr.className='stats-free-row';
   const label=statsElement('th',exerciseNames[stage]);label.scope='row';
   if(!exposure)label.append(statsElement('small','Pièces visibles'));
-  if(!withDelete.has(stage)){
+  if(list.length){
    const remove=statsElement('button','×','history-x');
-   remove.type='button';remove.setAttribute('aria-label','Supprimer l’historique de '+exerciseNames[stage]);
-   remove.onclick=()=>removeHistory('free',null,stage);
-   label.append(remove);withDelete.add(stage);
+   remove.type='button';remove.setAttribute('aria-label','Supprimer l’historique de '+exerciseNames[stage]+' au niveau '+level);
+   remove.onclick=()=>removeHistory('free',null,stage,level,exposure);
+   label.append(remove);
   }
   tr.append(label);
-  const score=tr.insertCell();score.append(statsElement('strong',last.correct+'/'+last.total));
+  const score=tr.insertCell();score.append(statsElement('strong',last?last.correct+'/'+last.total:'—'));
   if(exposure)score.append(statsElement('small',durationName(exposure)+' d’exposition'));
-  else if(Number.isFinite(last.ms)&&last.correct)score.append(statsElement('small',responseDuration(last.ms)+' sur positions exactes'));
+  else if(Number.isFinite(last?.elapsedMs))score.append(statsElement('small',responseDuration(last.elapsedMs)+' sur la série'));
   const history=tr.insertCell(),series=statsElement('div',undefined,'stats-series');
   for(const visit of list.slice(-3)){
    const point=statsElement('span'),track=statsElement('i'),fill=statsElement('span');
    track.setAttribute('aria-hidden','true');fill.style.height=100*visit.correct/visit.total+'%';track.append(fill);
    point.append(track,statsElement('small',visit.correct+'/'+visit.total));series.append(point);
   }
-  history.append(series);
-  const rank=Math.max(saved.retainedRewards?.[key]?.rank??0,...list.map(medalRank)),goal=tr.insertCell();
+  if(list.length)history.append(series);else history.textContent='—';
+  const rank=Math.max(saved.retainedRewards?.[key]?.rank??0,...[...archived.filter(matches),...list].map(medalRank)),goal=tr.insertCell();
   if(rank>=3)goal.append(statsElement('strong','3 galons acquis'));
   else{
-   const target=rank===0?Math.ceil(.65*last.total):rank===1?(stage===6?5:Math.ceil(.85*last.total)):last.total;
-   goal.append(statsElement('strong',target+'/'+last.total+' à réussir','stats-goal'),
+   const next=freeGalonGoal(stage,rank+1,exposure);
+   goal.append(statsElement('strong',next.correct+'/'+next.total+' à réussir','stats-goal'),
     statsElement('small',['1ᵉʳ galon','2ᵉ galon','3ᵉ galon · sans fausse alerte'][rank]));
+   if(next.maxMs)goal.append(statsElement('small',(next.maxMs/1000)+' s maximum sur la série'));
   }
  }
- section.append(wrap);root.append(section);
+ root.replaceChildren(wrap);
 }
 function drawStats(){
  const root=get('stats'),initial=saved.pgnComparison??saved.baseline;
@@ -1861,7 +1877,7 @@ function drawStats(){
  }
  root.replaceChildren();
  drawPathScores(root,runs);
- drawFreeScores(root,saved.visits);
+ drawFreeScores(saved.visits);
 }
 
 function accuracySummary(rows){
@@ -1927,14 +1943,12 @@ for(const [id,target] of [['source-role',false],['target-role',true]])get(id).ad
 get('clear').addEventListener('click',()=>{picked=[];if(stage===4)markedTargets=[];render();});
 get('skip').addEventListener('click',()=>finishAnswer(true));
 get('exercise').addEventListener('change',()=>start('vision'));
-get('play-level').addEventListener('change',()=>{const n=Number(get('play-level').value);if(mode==='train')choosePathLevel(n);else{freeLevel=n;start('vision');}});
-get('duration').addEventListener('change',()=>{
- const ms=Number(get('duration').value);
- if(mode==='vision'){
-  const required=Math.max(1,freeUnlocks.findIndex(times=>times.includes(ms))+1);
-  freeLevel=required;
- }
- start(mode,null,ms);
+get('play-level').addEventListener('change',()=>choosePathLevel(Number(get('play-level').value)));
+get('free-play-level').addEventListener('change',()=>{freeLevel=freeStatsLevel=Number(get('free-play-level').value);start('vision');});
+get('duration').addEventListener('change',()=>start(mode,null,Number(get('duration').value)));
+get('free-stats-level').addEventListener('change',()=>{
+ freeStatsLevel=Number(get('free-stats-level').value);
+ drawFreeScores(saved.visits);
 });
 get('vision').addEventListener('click',()=>{if(mode!=='vision')start('vision');});
 get('train').addEventListener('click',()=>{if(mode!=='train')start('train');});
@@ -2164,8 +2178,17 @@ get('pgn').addEventListener('change',async event=>{
   const identity=get('pgn-identity').value.trim();
   const stats=await addPGN(file,player,identity);
   player.pgnIdentity=identity;
-  if(stats.added) player.useBank=true;
-  if (player===saved) { refreshProfiles(); start(mode); }
+  if(stats.added)player.useBank=true;
+  const firstAssessment=!player.pgnComparison&&!player.baseline&&stats.audited>0;
+  if(firstAssessment)player.pgnComparison=pgnAssessment(stats);
+  if(player===saved){
+   refreshProfiles();start(mode);
+   if(firstAssessment){
+    get('progress').open=true;
+    get('compare-cycle').value='initial';
+    drawStats();
+   }
+  }
   if(persist() && player===saved) get('profile-status').textContent=stats.read+' parties rejouées · '+stats.audited+' analysées pour ton côté · '+stats.added+' positions ajoutées · '+stats.skipped+' parties ignorées.'+
    (stats.remaining ? ' Limite de 250 parties par import.' : '')+(stats.audited<50?' Diagnostic : importe 50 parties analysées par Lichess, avec évaluations et annotations PGN, et vérifie ton pseudo.':'')+(stats.added ? '' : ' Aucune nouvelle capture à relation unique trouvée.');
  } catch(error) { get('profile-status').textContent='Import PGN impossible. '+error.message; }
@@ -2186,7 +2209,7 @@ get('replace-pgn').addEventListener('change',async event=>{
   const previous={bank:player.bank,useBank:player.useBank,pgnComparison:player.pgnComparison,diagnostic:player.diagnostic,pgnIdentity:player.pgnIdentity};
   Object.assign(player,{
    bank:candidate.bank,useBank:candidate.bank.length>0,diagnostic:candidate.diagnostic,pgnIdentity:identity,
-   pgnComparison:{games:report.matched,analysed:report.audited,axes:report.baseline,visionErrors:report.visionErrors,blunders:report.blunders,mistakes:report.mistakes}
+   pgnComparison:pgnAssessment(report)
   });
   if(!persist()){
    Object.assign(player,previous);
@@ -2208,14 +2231,21 @@ function rewardRules(){
  const note=document.createElement('p');
  note.className='reward-rules';
  note.title='Pour 3 galons, il faut aussi éviter les faux positifs.';
- note.textContent='Galons : 1 · 4/6 ou 8/12\u00a0\u00a0\u00a0 2 · 5/6 ou 11/12\u00a0\u00a0\u00a0 3 · 6/6 ou 12/12';
+ note.textContent='Galons : 1 · 4/6 ou 8/12\u00a0\u00a0\u00a0 2 · 5/6 ou 11/12\u00a0\u00a0\u00a0 3 · 6/6 ou 12/12 · pièces visibles : 30 s ou 60 s au 3ᵉ galon';
  return note;
+}
+function freeGalonGoal(stage,rank,exposure){
+ const total=stage===6?6:limit;
+ const correct=rank===1?Math.ceil(.65*total):rank===2?(stage===6?5:Math.ceil(.85*total)):total;
+ return {total,correct,perfect:rank===3,maxMs:rank===3&&!exposure?total*5000:null};
 }
 function medalRank(v){
  if(v.mode!=='vision'||v.total!==(v.stage===6?6:limit))return 0;
- if(v.correct===v.total&&!v.falseCount)return 3;
- if(v.correct>=(v.stage===6?5:Math.ceil(.85*v.total)))return 2;
- return v.correct/v.total>=.65?1:0;
+ const third=freeGalonGoal(v.stage,3,v.exposure);
+ const timeMet=!v.timedGalon||!third.maxMs||Number.isFinite(v.elapsedMs)&&v.elapsedMs<=third.maxMs;
+ if(v.correct===third.correct&&!v.falseCount&&timeMet)return 3;
+ if(v.correct>=freeGalonGoal(v.stage,2,v.exposure).correct)return 2;
+ return v.correct>=freeGalonGoal(v.stage,1,v.exposure).correct?1:0;
 }
 function launchReward(run){
  get('rewards').close();run();get('action').focus();
@@ -2337,22 +2367,21 @@ function drawRewards(){
   const th=document.createElement('th');th.textContent=label;header.append(th);
  }
  const body=table.createTBody(),visits=[...(saved.archives??[]).flatMap(c=>c.visits??[]),...saved.visits];
- for(const ms of freeTimings(rewardLevel)){
-  const row=body.insertRow(),timing=document.createElement('th');timing.textContent=ms?durationName(ms):'Visible';row.append(timing);
-  for(const st of pathOrder){
+ const ms=freeExposure(rewardLevel);
+ const row=body.insertRow(),timing=document.createElement('th');timing.textContent=ms?durationName(ms):'Visible';row.append(timing);
+ for(const st of pathOrder){
    const candidates=visits.filter(v=>v.mode==='vision'&&(v.level??1)===rewardLevel&&v.exposure===ms&&v.stage===st);
    const retained=saved.retainedRewards?.[[rewardLevel,ms,st].join('|')];
    const rank=Math.max(retained?.rank??0,...candidates.map(medalRank));
    const wins=candidates.filter(v=>medalRank(v)===3&&v.elapsedMs>0);
    const best=Math.min(retained?.record??Infinity,...wins.map(v=>v.elapsedMs));
-   const record=Number.isFinite(best)?(best>=999000?'999 s':responseDuration(best)):'';
+   const record=!ms&&Number.isFinite(best)?(best>=999000?'999 s':responseDuration(best)):'';
    const b=document.createElement('button');b.type='button';b.className='reward-cell rank-'+rank;
    b.append(heraldry(st,rewardLevel,rank));
    if(record){const detail=document.createElement('small');detail.textContent=record;b.append(detail);}
    b.setAttribute('aria-label',exerciseNames[st]+', niveau '+rewardLevel+', '+timing.textContent+', '+(['sans médaille','bronze','argent','or'][rank]));
-   b.disabled=rewardLevel>available;b.onclick=()=>launchReward(()=>{freeLevel=rewardLevel;get('exercise').value=String(st);start('vision',null,ms);});
+   b.disabled=rewardLevel>available;b.onclick=()=>launchReward(()=>{freeLevel=freeStatsLevel=rewardLevel;get('exercise').value=String(st);start('vision');});
    row.insertCell().append(b);
-  }
  }
  root.append(table,rewardRules());
 }
@@ -2383,7 +2412,7 @@ get('reset-path-baseline').addEventListener('click',()=>{
   status.textContent='Réinitialisation impossible : l’enregistrement local est indisponible.';
   return;
  }
- freeLevel=1;
+ freeLevel=freeStatsLevel=1;
  rewardLevel=1;
  get('cycle').value='';
  start('train');
@@ -2405,7 +2434,7 @@ get('reset-stats').addEventListener('click',()=>{
   status.textContent='Réinitialisation impossible : l’enregistrement local est indisponible.';
   return;
  }
- freeLevel=1;
+ freeLevel=freeStatsLevel=1;
  rewardLevel=1;
  get('cycle').value='';
  start(mode);
