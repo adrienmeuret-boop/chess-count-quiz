@@ -216,7 +216,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 #reward-levels>.reward-grid .reward-cell{height:auto;min-height:44px;flex-direction:column;gap:1px}
 #reward-levels>.reward-grid .reward-cell small{white-space:nowrap;line-height:1.15;font-variant-numeric:tabular-nums}
 #reward-levels>.reward-grid thead th{padding:0 2px}
-.reward-rules{max-width:480px;margin:12px auto 0;color:#c4bbb1;font-size:.78rem;line-height:1.45;text-align:center}
+.reward-rules{max-width:480px;margin:12px auto 0;color:#c4bbb1;font-size:clamp(.58rem,2.65vw,.78rem);line-height:1.45;text-align:center;white-space:nowrap}
 </style>
 
 <dialog id="account" aria-labelledby="account-title">
@@ -1911,7 +1911,8 @@ get('replace-pgn').addEventListener('change',async event=>{
 function rewardRules(){
  const note=document.createElement('p');
  note.className='reward-rules';
- note.textContent='Pour gagner des galons, termine la série et réussis au moins 4 positions sur 6 ou 8 sur 12 pour le bronze (1 galon), 5 sur 6 ou 11 sur 12 pour l’argent (2 galons). Pour l’or (3 galons), réussis toutes les positions sans faux positif.';
+ note.title='Pour 3 galons, il faut aussi éviter les faux positifs.';
+ note.textContent='Galons : 1 · 4/6 ou 8/12 | 2 · 5/6 ou 11/12 | 3 · 6/6 ou 12/12';
  return note;
 }
 function medalRank(v){
