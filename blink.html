@@ -228,6 +228,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
   <section class="account-group" aria-labelledby="account-cycle-heading">
    <h3 id="account-cycle-heading">Cycles de progression</h3>
    <button id="archive-cycle" type="button">Archiver et repartir à zéro</button>
+   <button id="reset-path-baseline" type="button">Réinitialiser le parcours et son bilan initial</button>
    <p id="cycle-status" role="status"></p>
   </section>
  </div>
@@ -697,10 +698,13 @@ function progressPath(player, objectives, axes) {
 const levelTiming=[0,0,5000,4500,4000,3500,3000,2500,2000,1500];
 const freeTimings=n=>[...new Set([...levelTiming.slice(0,n),...(n===10?[1000,500]:[])])];
 let freeLevel=1,sessionLevel=1,rewardLevel=1;
+function currentPathVisit(visit){
+ return !saved.pathBaselineSince||Boolean(visit.date&&visit.date>=saved.pathBaselineSince);
+}
 function completedLevel(){
  const path=pathState(saved);
  const history=[...(saved.archives??[]).flatMap(c=>c.visits??[]),...saved.visits];
- return Math.min(10,Math.max(0,path.level-1,path.complete?path.level:0,...Object.values(saved.levelSlots??{}).map(p=>p.complete?p.level:p.level-1),...history.filter(v=>v.mode==='train').map(v=>v.completedLevel||((v.level||1)-1))));
+ return Math.min(10,Math.max(0,path.level-1,path.complete?path.level:0,...Object.values(saved.levelSlots??{}).map(p=>p.complete?p.level:p.level-1),...history.filter(v=>v.mode==='train'&&currentPathVisit(v)).map(v=>v.completedLevel||((v.level||1)-1))));
 }
 function choosePathLevel(level){
  const path=pathState(saved);
@@ -1619,7 +1623,7 @@ function drawStats() {
  const root=get('stats'), cards=get('chart'), cycle=get('cycle');
  const selectedCycle=cycle.value;
  const archives=(saved.archives??[]).map((archive,index)=>({archive,index}));
- const {initial,latest}=comparisonRuns([...archives.map(({archive})=>archive.visits),saved.visits]);
+ const {initial,latest}=comparisonRuns([...archives.map(({archive})=>archive.visits),saved.visits].map(visits=>visits.filter(currentPathVisit)));
  const choices=[['','En cours'],['initial','Bilan initial · Exercices']];
  if(latest)choices.push(['latest','Dernier bilan comparable']);
  if(saved.baseline)choices.push(['pgn','Diagnostic initial · PGN']);
@@ -1639,7 +1643,7 @@ function drawStats() {
  const comparison=cycle.value==='initial'||cycle.value==='latest';
  const archive=comparison||cycle.value===''?null:saved.archives[Number(cycle.value)];
  const visits=archive?archive.visits:saved.visits;
- const runs=comparison?(selectedRun?[selectedRun]:[]):completedPathRuns(visits);
+ const runs=comparison?(selectedRun?[selectedRun]:[]):completedPathRuns(archive?visits:visits.filter(currentPathVisit));
  const free=comparison?[]:visits.filter(visit=>isStatsSession(visit,'vision')&&pathOrder.includes(visit.stage));
  const viewMode=comparison?'train':statsMode;
  const pathReports=viewMode==='vision'?[]:runs.flat();
@@ -1942,6 +1946,25 @@ get('restart-path').addEventListener('click',()=>{
  start('train');
  get('action').focus();
 });
+get('reset-path-baseline').addEventListener('click',()=>{
+ const status=get('cycle-status');
+ const profile=saved===guest?'invité':'« '+saved.name+' »';
+ if(!window.confirm('Réinitialiser le parcours et son bilan initial pour le profil '+profile+' ? Le prochain parcours complet servira de nouvelle référence.'))return;
+ const previous={path:saved.path,levelSlots:saved.levelSlots,pathBaselineSince:saved.pathBaselineSince};
+ saved.path=pathState({});
+ saved.levelSlots={};
+ saved.pathBaselineSince=new Date().toISOString();
+ if(!persist()){
+  Object.assign(saved,previous);
+  status.textContent='Réinitialisation impossible : l’enregistrement local est indisponible.';
+  return;
+ }
+ freeLevel=1;
+ rewardLevel=1;
+ get('cycle').value='';
+ start('train');
+ status.textContent='Parcours réinitialisé au niveau 1. Le prochain parcours complet fixera le bilan initial.';
+});
 get('reset-stats').addEventListener('click',()=>{
  const status=get('reset-stats-status');
  const profile=saved===guest?'invité':'« '+saved.name+' »';
@@ -1949,7 +1972,7 @@ get('reset-stats').addEventListener('click',()=>{
  const previous={...saved};
  Object.assign(saved,{
   seen:{},visits:[],archives:[],path:pathState({}),levelSlots:{},
-  retainedRewards:{},testOffset:0,testRuns:{},probes:[],baseline:undefined,pgnComparison:undefined,diagnostic:undefined
+  retainedRewards:{},testOffset:0,testRuns:{},probes:[],baseline:undefined,pgnComparison:undefined,diagnostic:undefined,pathBaselineSince:undefined
  });
  status.hidden=false;
  if(!persist()){
