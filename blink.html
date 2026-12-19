@@ -180,16 +180,14 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
  .assessment-history li>.history-x,#cycle-delete .history-x{width:30px;min-width:30px;height:30px;flex:0 0 30px;padding:0;text-align:center}.progress-controls label:has(#cycle){display:flex;align-items:center;gap:6px}.history-controls{margin-top:12px}.reward-grid thead th{overflow-wrap:normal}
  #account [hidden]{display:none!important}#login-form{display:grid;gap:8px}#cycle-delete:empty,.history-controls:empty{display:none}
 #path-map li{display:block;align-content:center;padding:3px 6px;line-height:1.15}
-#path-map li.attack-step{white-space:nowrap;overflow-wrap:normal}.reward-grid .attack-heading{color:#fff;white-space:pre-line}
+#path-map li.attack-step{white-space:nowrap;overflow-wrap:normal}
 .prompt-king{height:1em;width:1em;vertical-align:-.13em}
 .badge-levels{width:100%;box-sizing:border-box;justify-items:center;align-items:start}
 .badge-levels .level-badge{box-sizing:border-box;width:100%;max-width:34px;min-height:0;height:auto;aspect-ratio:3/4;padding:1px 0 4px;line-height:1}
 .gallery-grid td{text-align:center}.gallery-grid td svg{width:32%;max-width:29px;vertical-align:middle}.gallery-grid th.badge-levels{display:table-cell}.gallery-grid .level-badge{display:inline-grid;place-items:center}.gallery-grid th{white-space:pre-line}
 @media(min-width:761px){
- #reward-levels>.badge-levels{max-width:646px;column-gap:calc(100% / 19);margin-inline:auto}
  #reward-levels>.reward-grid:not(.gallery-grid){max-width:480px;margin-inline:auto}
- #reward-levels>.reward-grid .reward-cell{height:60px}
- #reward-levels>.reward-grid .reward-cell svg{width:56px;height:56px}
+ #reward-levels>.reward-grid .reward-cell svg{width:38px;height:38px}
 }
 .stats-summary,.free-stat{background:var(--panel,#242321);border:1px solid var(--line,#45423d);border-radius:8px;padding:10px 12px}
 .stats-summary h3,.free-stat h3{margin:0 0 5px}.free-stat p,.stats-summary p{margin:0}
@@ -200,6 +198,16 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .assessment-cards .priority-piece-icon{grid-column:2;grid-row:1 / span 2;align-self:center;width:54px;height:54px;object-fit:contain}
 .priority-piece-glyph{display:grid;place-items:center;font-size:2rem}
 .score-percent{color:hsl(var(--score-hue) 65% 69%);font-weight:700}
+
+#rewards-title #reward-grade-level{font-size:.77em;font-weight:500;color:#c4bbb1}
+#reward-levels>.reward-grade{display:grid;grid-template-columns:1fr;margin:12px auto 16px}
+#reward-levels>.reward-grade .level-badge{display:grid;place-items:center;max-width:72px;font-size:1.55rem;font-weight:800;padding-bottom:10px}
+#reward-levels>.reward-grade .flag-outline polygon{stroke:#d9b675;stroke-width:2px}
+#reward-levels>.reward-gallery{grid-template-columns:repeat(5,minmax(0,1fr));gap:7px 12px;max-width:360px;margin:0 auto 16px}
+#reward-levels>.reward-gallery .level-badge{max-width:43px;font-weight:750}
+#reward-levels>.reward-grid .reward-cell{height:auto;min-height:44px;flex-direction:column;gap:1px}
+#reward-levels>.reward-grid .reward-cell small{white-space:nowrap;line-height:1.15;font-variant-numeric:tabular-nums}
+#reward-levels>.reward-grid thead th{padding:0 2px}
 </style>
 
 <dialog id="account" aria-labelledby="account-title">
@@ -248,7 +256,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 </nav>
 </header>
 <dialog id="rewards" aria-labelledby="rewards-title">
- <div class="account-heading"><h2 id="rewards-title">Récompenses</h2><form method="dialog"><button>Fermer</button></form></div>
+ <div class="account-heading"><h2 id="rewards-title">Parcours <span id="reward-grade-level"></span></h2><form method="dialog"><button>Fermer</button></form></div>
  <div id="reward-levels"></div>
 </dialog>
 <div class="level-status"><select id="play-level" aria-label="Niveau"></select><p id="status"></p></div>
@@ -424,7 +432,7 @@ function cleanProfile(input) {
   Number.isInteger(item.victim) && item.victim>=1 && item.victim<=5 &&
   Array.isArray(item.link) && item.link.length===2 && item.link.every(s=>typeof s==='string'&&/^[a-h][1-8]$/.test(s)) &&
   piecesFromFen(item.fen)[item.link[0]] && controls(piecesFromFen(item.fen),...item.link)
- ).map(({fen,white,turn,attacker,victim,distance,link,source})=>({fen,white,turn:turn==='w'||turn==='b'?turn:undefined,attacker,victim,distance,link,source:lichessSource(source),reserve:false}));
+ ).map(({fen,white,turn,attacker,victim,distance,link,source,gamePhase})=>({fen,white,turn:turn==='w'||turn==='b'?turn:undefined,attacker,victim,distance,link,source:lichessSource(source),gamePhase:gamePhaseNames.includes(gamePhase)?gamePhase:undefined,reserve:false}));
  player.seen = Object.fromEntries(Object.entries(input.seen ?? {}).slice(0,3000).filter(([fen,n])=>validFen(fen)&&Number.isInteger(n)&&n>=0));
  player.visits = (Array.isArray(input.visits)? input.visits : []).slice(-400).filter(v=>v&&['train','vision','test','assessment'].includes(v.mode)&&
   typeof v.date==='string'&&Number.isInteger(v.correct)&&Number.isInteger(v.total)&&v.total>0);
@@ -478,7 +486,13 @@ async function addPGN(file, player, nickname, chessLoader = () => import('https:
   const gameKey=site||[headers.White,headers.Black,headers.UTCDate??headers.Date,headers.UTCTime??'',moves.map(m=>m.san).join(' ')].join('|');
   if(seenGames.has(gameKey)){skipped++;continue;}seenGames.add(gameKey);matched++;
   const annotations=mainlineAnnotations(game,moves);
-  if(annotations.analysed) auditGame(moves,side,Chess,audit,annotations);
+  const phases=new Map();
+  let reached=0;
+  for(const move of moves){
+   reached=Math.max(reached,positionPhaseIndex(piecesFromFen(move.before.split(' ')[0])));
+   phases.set(move.before,gamePhaseNames[reached]);
+  }
+  if(annotations.analysed) auditGame(moves,side,Chess,audit,annotations,phases);
   let added=0;
   for (const move of moves) {
    if (added>=12) break;
@@ -497,12 +511,14 @@ async function addPGN(file, player, nickname, chessLoader = () => import('https:
    const ply=(Number(move.before.split(' ')[5])-1)*2+Number(turn==='b');
    const source=site?site+'#'+ply:null;
    if(unique.has(key)){
-    if(source&&!unique.get(key).source)unique.set(key,{...unique.get(key),source});
+    const previous=unique.get(key);
+    if(!previous.gamePhase||source&&!previous.source)
+     unique.set(key,{...previous,source:previous.source??source,gamePhase:previous.gamePhase??phases.get(move.before)});
     continue;
    }
    if(unique.size>=2400)continue;
    const distance=Math.max(Math.abs(move.from.charCodeAt(0)-move.to.charCodeAt(0)),Math.abs(Number(move.from[1])-Number(move.to[1])));
-   unique.set(fen+' '+white,{fen,white,turn,link,attacker,victim,distance,source,reserve:false});
+   unique.set(fen+' '+white,{fen,white,turn,link,attacker,victim,distance,source,gamePhase:phases.get(move.before),reserve:false});
    added++;
   }
  }
@@ -555,7 +571,7 @@ function mainlineAnnotations(pgn, moves) {
  return {analysed:analysed||marked.size>0||mistakes.size>0,marked,mistakes,bestMoves};
 }
 
-function auditGame(moves, side, Chess, audit, annotations) {
+function auditGame(moves, side, Chess, audit, annotations, phases) {
  if(side==='both') return;
  audit.games++;
  for(const i of annotations.marked)if(moves[i]?.color===side)audit.blunders++;
@@ -567,13 +583,11 @@ function auditGame(moves, side, Chess, audit, annotations) {
  };
  const recordPosition=(fen,captures,camp)=>{
   if(!captures.length)return;
-  const item={fen:fen.split(' ')[0],white:side==='w'};
-  const first=captures[0].cap;
-  const {complexity}=exerciseAxes(item,[first.from,first.to]);
+  const gamePhase=phases.get(fen)??gamePhaseNames[positionPhaseIndex(piecesFromFen(fen.split(' ')[0]))];
   for(const {cap,missed} of captures){
    addAxis('piece|'+names[' pnbrqk'.indexOf(cap.piece)],missed);
    addAxis('relative|'+camp,missed);
-   addAxis('complexity|'+complexity,missed);
+   addAxis('gamePhase|'+gamePhase,missed);
   }
  };
  const motifRow=key=>audit.counts[key]??={opportunities:0,missed:0,newlyAllowed:0};
@@ -616,20 +630,44 @@ function priorities(audit) {
   .sort((a,b)=>b[1].missed/(b[1].opportunities+12)-a[1].missed/(a[1].opportunities+12));
 }
 
+// Phase thresholds follow Lichess's scalachess Divider.
+const gamePhaseNames=['Ouverture','Milieu de jeu','Fin de partie'];
+function positionPhaseIndex(board){
+ const entries=Object.entries(board);
+ if(entries.filter(([,piece])=>/[nbrq]/i.test(piece)).length<=6)return 2;
+ const whiteBack=entries.filter(([square,piece])=>square[1]==='1'&&piece===piece.toUpperCase()).length;
+ const blackBack=entries.filter(([square,piece])=>square[1]==='8'&&piece===piece.toLowerCase()).length;
+ if(entries.filter(([,piece])=>/[nbrq]/i.test(piece)).length<=10||whiteBack<4||blackBack<4)return 1;
+ let mixedness=0;
+ for(let rank=1;rank<=7;rank++){
+  for(let file=97;file<=103;file++){
+   const left=String.fromCharCode(file),right=String.fromCharCode(file+1);
+   const pieces=[board[left+rank],board[right+rank],board[left+(rank+1)],board[right+(rank+1)]].filter(Boolean);
+   const white=pieces.filter(piece=>piece===piece.toUpperCase()).length;
+   const black=pieces.length-white;
+   const scores=[
+    [0,1+rank,rank<6?8-rank:0,rank<7?10-rank:0,rank<7?10-rank:0],
+    [9-rank,5+Math.abs(4-rank),11-rank,12-rank],
+    [rank>2?rank:0,rank+3,7],
+    [rank>1?rank+2:0,rank+4],
+    [rank>1?rank+2:0]
+   ];
+   mixedness+=scores[white][black]??0;
+  }
+ }
+ return mixedness>150?1:0;
+}
 const axisLabels = {
- piece:'Pièce', color:'Camp joué', distance:'Distance', complexity:'Complexité visuelle'
+ piece:'Pièce', color:'Camp joué', distance:'Distance', gamePhase:'Phase de jeu'
 };
 function exerciseAxes(item, link = item.link) {
  const board=piecesFromFen(item.fen);
  const distance=Math.max(Math.abs(link[0].charCodeAt(0)-link[1].charCodeAt(0)),Math.abs(+link[0][1]-+link[1][1]));
- const entries=Object.entries(board);
- let relations=0;
- for(const [from] of entries) for(const [to] of entries) if(controls(board,from,to)) relations++;
  return {
   piece:names[' pnbrqk'.indexOf(board[link[0]].toLowerCase())],
   color:item.white?'Blancs':'Noirs',
   distance:distance>=4?'4 cases ou plus':distance>=2?'2–3 cases':'1 case',
-  complexity:relations>=40?'40+ relations':relations>=20?'20–39 relations':'0–19 relations'
+  gamePhase:item.gamePhase??gamePhaseNames[positionPhaseIndex(board)]
  };
 }
 function relativeCamp(p,w){return (p===p.toUpperCase())===w?'Camp joué':'Camp adverse';}
@@ -1261,7 +1299,7 @@ function render() {
  status.replaceChildren(exercise,' · ',seriesExposure?durationName(seriesExposure):'Visible');
  drawPathMap();
  if(current){
-  if(mode!=='vision')status.append(' · '+(results.length+(phase==='review'?0:1))+'/'+queue.length);
+  status.append(' · '+Math.min(queue.length,Math.max(1,results.length+(phase==='review'?0:1)))+'/'+queue.length);
   appendTurn(status,(current.turn??(current.white?'b':'w'))==='w');
  }
  get('question').textContent=!current ? (results.length?'Série terminée':'Les deux tests de cette durée sont terminés.') :
@@ -1403,7 +1441,7 @@ function finishMarkedPieces(skip){
  const falseCount=sources.false.length+targets.false.length,ok=!skip&&found===expected&&!falseCount;
  const board=piecesFromFen(current.fen),axes=[];
  for(const [check,axis] of [[sources,'piece'],[targets,'target']]){
-  for(const [sq,hit] of [...check.correct.map(sq=>[sq,true]),...check.missed.map(sq=>[sq,false])])axes.push({values:{[axis]:names[' pnbrqk'.indexOf(board[sq].toLowerCase())],...(axis==='piece'?{relative:relativeCamp(board[sq],playerIsWhite()),complexity:exerciseAxes(current,[sq,sq]).complexity}:{}),color:board[sq]===board[sq].toUpperCase()?'Blancs':'Noirs'},ok:hit});
+  for(const [sq,hit] of [...check.correct.map(sq=>[sq,true]),...check.missed.map(sq=>[sq,false])])axes.push({values:{[axis]:names[' pnbrqk'.indexOf(board[sq].toLowerCase())],...(axis==='piece'?{relative:relativeCamp(board[sq],playerIsWhite()),gamePhase:exerciseAxes(current,[sq,sq]).gamePhase}:{}),color:board[sq]===board[sq].toUpperCase()?'Blancs':'Noirs'},ok:hit});
  }
  reviewAnswer={ok,found,expected,falseCount,sources,targets,correct:[...sources.correct,...targets.correct],missed:[...sources.missed,...targets.missed],false:[...sources.false,...targets.false],linkCheck:{missed:[],false:[]}};
  results.push({probe:!!current.probe,ok,found:found+Number(!expected&&ok),expected:Math.max(1,expected),falseCount,axes,emptyResponse:!expected||!picked.length&&!markedTargets.length,ms:performance.now()-started});
@@ -1521,16 +1559,16 @@ function drawVolumes(visits, root=get('volume-charts'), imported=false) {
  if(!visits.length)return;
  const counts={};
  for(const visit of visits)for(const [key,value] of Object.entries(visit.axes??{})){
-  if(visit.scoreVersion!==2&&['piece','priority','distance','direction','type','complexity','color','target'].includes(key.split('|')[0]))continue;
+  if(visit.scoreVersion!==2&&['piece','priority','distance','direction','type','gamePhase','color','target'].includes(key.split('|')[0]))continue;
   const row=counts[key]??={total:0,correct:0};
   row.total+=value.total;row.correct+=value.correct;
  }
- const categories={piece:names.slice(1),relative:['Camp joué','Camp adverse'],complexity:['0–19 relations','20–39 relations','40+ relations']};
+ const categories={piece:names.slice(1),relative:['Camp joué','Camp adverse'],gamePhase:gamePhaseNames};
  const title=document.createElement('h2');title.textContent=imported?'Prises manquées ou concédées / occasions observées':'Liens repérés / observés';const priorities=[];
  const grid=document.createElement('div');grid.className='volume-grid';
  for(const [axis,values] of Object.entries(categories)){
   const group=document.createElement('section');group.className='volume-group';
-  const heading=document.createElement('h3');heading.textContent={piece:'Par pièce',relative:'Par camp',complexity:'Par densité'}[axis];group.append(heading);
+  const heading=document.createElement('h3');heading.textContent={piece:'Par pièce',relative:'Par camp',gamePhase:'Par phase de jeu'}[axis];group.append(heading);
   const volumeKey=value=>(axis==='type'&&!['Attaques','Protections'].includes(value)?'direction':axis)+'|'+value;
   const max=Math.max(1,...values.map(value=>counts[volumeKey(value)]?.total??0));
   for(const value of values){
@@ -1549,7 +1587,7 @@ function drawVolumes(visits, root=get('volume-charts'), imported=false) {
   priorities.push(records[0]);grid.append(group);
  }
  root.append(title,grid);const cards=document.createElement('div');cards.className='assessment-cards';
- ['Pièce à travailler','Camp à travailler','Densité à travailler'].forEach((label,i)=>{
+ ['Pièce à travailler','Camp à travailler','Phase à travailler'].forEach((label,i)=>{
   const card=document.createElement('div'),value=document.createElement('strong'),priority=priorities[i];
   value.className='priority-value';
   if(priority)value.append(priority.value[0].toUpperCase()+priority.value.slice(1)+' · ',imported?(priority.total-priority.correct)+'/'+priority.total:scoreDisplay(priority.correct,priority.total));
@@ -1916,22 +1954,39 @@ function heraldry(stage,level,rank){
 }
 function drawRewards(){
  const root=get('reward-levels');root.replaceChildren();
- const unlocked=Math.max(1,completedLevel());
- const badges=document.createElement('div');badges.className='badge-levels';
+ const earnedLevel=completedLevel();
+ const unlocked=Math.max(1,earnedLevel);
+ get('reward-grade-level').textContent='· Niveau '+unlocked;
+ const grade=document.createElement('div');
+ grade.className='badge-levels reward-grade';
+ const emblem=document.createElement('button');
+ emblem.type='button';
+ emblem.setAttribute('aria-label','Grade du parcours, niveau '+unlocked);
+ emblem.setAttribute('aria-pressed',String(rewardLevel===unlocked));
+ emblem.onclick=()=>{rewardLevel=unlocked;drawRewards();};
+ emblem.className='level-badge';
+ emblem.dataset.complete=String(earnedLevel>0);
+ emblem.textContent=String(unlocked);
+ emblem.style.setProperty('--flag-hue',String(levelHues[unlocked-1]));
+ drawFlag(emblem,earnedLevel);
+ grade.append(emblem);
+ root.append(grade);
+ const badges=document.createElement('div');badges.className='badge-levels reward-gallery';
  for(let n=1;n<=maxLevel;n++){
+  if(n===unlocked)continue;
   const button=document.createElement('button');button.className='level-badge';button.type='button';button.textContent=String(n);button.style.setProperty('--flag-hue',String(levelHues[n-1]));
   button.setAttribute('aria-label','Récompenses du niveau '+n);button.setAttribute('aria-pressed',String(n===rewardLevel));
-  const earned=n<=completedLevel();button.disabled=!earned;
+  const earned=n<=earnedLevel;button.disabled=!earned;
   button.textContent=earned?String(n):'';button.title='Niveau '+n+(earned?'':' · à valider');
   drawFlag(button,earned?n:0);
-  button.dataset.complete=String(n<=completedLevel());button.onclick=()=>{rewardLevel=n;drawRewards();};badges.append(button);
+  button.dataset.complete=String(earned);button.onclick=()=>{rewardLevel=n;drawRewards();};badges.append(button);
  }
  root.append(badges);
  const h=document.createElement('h3');h.textContent='Jeu libre · Niveau '+rewardLevel+(rewardLevel>unlocked?' · À débloquer':'');root.append(h);
  const table=document.createElement('table');table.className='reward-grid';
  const header=table.createTHead().insertRow();header.append(document.createElement('th'));
  for(const label of ['Cases\nd’échec','Attaque/\nDéfense','Relier','Balayer\néchiquier']){
-  const th=document.createElement('th');th.textContent=label;if(label.startsWith('Attaque')){th.className='attack-heading';}header.append(th);
+  const th=document.createElement('th');th.textContent=label;header.append(th);
  }
  const body=table.createTBody(),visits=[...(saved.archives??[]).flatMap(c=>c.visits??[]),...saved.visits];
  for(const ms of freeTimings(rewardLevel)){
@@ -1942,7 +1997,7 @@ function drawRewards(){
    const rank=Math.max(retained?.rank??0,...candidates.map(medalRank));
    const wins=candidates.filter(v=>medalRank(v)===3&&v.elapsedMs>0);
    const best=Math.min(retained?.record??Infinity,...wins.map(v=>v.elapsedMs));
-   const record=Number.isFinite(best)?responseDuration(best):'';
+   const record=Number.isFinite(best)?(best>=999000?'999 s':responseDuration(best)):'';
    const b=document.createElement('button');b.type='button';b.className='reward-cell rank-'+rank;
    b.append(heraldry(st,rewardLevel,rank));
    if(record){const detail=document.createElement('small');detail.textContent=record;b.append(detail);}
