@@ -238,6 +238,18 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
    <label class="account-field" for="pgn">Ajouter un PGN<input type="file" id="pgn"></label>
    <label class="account-field" for="replace-pgn">Importer un PGN pour un nouveau diagnostic<input type="file" id="replace-pgn"></label>
   </section>
+  <section class="account-group" aria-labelledby="sync-heading">
+   <h3 id="sync-heading">Compte parent</h3>
+   <form id="sync-login-form">
+    <label class="account-field">Adresse e-mail<input id="sync-email" type="email" autocomplete="username" required></label>
+    <label class="account-field">Mot de passe<input id="sync-password" type="password" autocomplete="current-password" required></label>
+    <button type="submit" value="login">Connecter le compte parent</button>
+    <button type="submit" value="signup">Créer le compte parent</button>
+   </form>
+   <button id="sync-profile" type="button" hidden>Synchroniser ce profil</button>
+   <button id="sync-sign-out" type="button" hidden>Déconnecter le compte parent</button>
+   <p id="sync-status" role="status"></p>
+  </section>
   <section class="account-group" aria-labelledby="account-backup-heading">
    <h3 id="account-backup-heading">Sauvegarde du profil</h3>
    <button id="backup">Exporter ce profil</button>
@@ -392,15 +404,16 @@ let inputDevices=new Set();
 let task, seriesExposure, stage, focusIndex, markedTargets, markedLinks, reviewAnswer, flashChallenge, reviewFocus, pathResult;
 let mode = 'train', queue, current, phase, picked, results, started, timer, shown;
 function persist() {
- try { localStorage.setItem(profilesKey,JSON.stringify(family)); return true; }
+ try { localStorage.setItem(profilesKey,JSON.stringify(family)); if(saved!==guest)queueCloudSave(saved); return true; }
  catch { get('profile-status').textContent = 'Enregistrement local indisponible. Exporte ton profil pour garder tes données.'; return false; }
 }
 
 function refreshProfiles() {
+ get('sync-profile').hidden=!syncUser||saved===guest;
  get('open-account').textContent=saved===guest?'Se connecter':saved.name;
  get('login-form').hidden=saved!==guest;get('logout').hidden=saved===guest;get('delete-profile').hidden=saved===guest;
  get('pgn-identity').value=saved===guest?'':(saved.pgnIdentity??saved.name);
- for(const node of document.querySelectorAll('#account .account-group'))if(!node.contains(get('login-form')))node.hidden=saved===guest&&!node.contains(get('archive-cycle'));
+ for(const node of document.querySelectorAll('#account .account-group'))if(!node.contains(get('login-form')))node.hidden=saved===guest&&!node.contains(get('archive-cycle'))&&!node.contains(get('sync-login-form'));
  get('cycle').value='';
  get('cycle-status').textContent='';
  get('bank').value = saved.useBank && saved.bank.length ? 'personal' : 'base';
@@ -1806,13 +1819,150 @@ async function pinDigest(name,pin){
  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('blink-local:'+name.toLowerCase()+':'+pin));
  return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
 }
+const syncUrl='https://xfrgelmcutjrcbjpwfve.supabase.co';
+const syncKey='sb_publishable_3gxlMEBbCAQqPdPRWskXhw_GDkJpNnI';
+let syncClientPromise,syncUser=null;
+const syncLinks=new Map();
+const syncKeyFor=profile=>profile.name.trim().toLowerCase();
+function syncStatus(message){get('sync-status').textContent=message;}
+function syncClient(){
+ if(!syncClientPromise){
+  syncClientPromise=import('https://esm.sh/@supabase/supabase-js@2')
+   .then(({createClient})=>createClient(syncUrl,syncKey,{auth:{storageKey:'blink-parent-auth'}}))
+   .catch(error=>{syncClientPromise=null;throw error;});
+ }
+ return syncClientPromise;
+}
+function setSyncSession(session){
+ const next=session?.user?.id??null;
+ if(syncUser!==next)syncLinks.clear();
+ syncUser=next;
+ get('sync-login-form').hidden=Boolean(syncUser);
+ get('sync-sign-out').hidden=!syncUser;
+ get('sync-profile').hidden=!syncUser||saved===guest;
+}
+function syncCheckpoint(owner,key,value){
+ const keyName='blink-cloud-revision:'+owner+':'+key;
+ try{
+  if(value!==undefined)localStorage.setItem(keyName,String(value));
+  return localStorage.getItem(keyName);
+ }catch{return null;}
+}
+async function loadCloudProfile(key){
+ const client=await syncClient();
+ const {data,error}=await client.from('blink_profiles').select('snapshot,revision')
+  .eq('owner_id',syncUser).eq('profile_key',key).maybeSingle();
+ if(error)throw error;
+ return data;
+}
+function queueCloudSave(profile){
+ const key=syncKeyFor(profile),link=syncLinks.get(key);
+ if(!syncUser||!link||link.blocked)return;
+ const owner=syncUser,snapshot=structuredClone(profile);
+ syncCheckpoint(owner,key,'pending');
+ const write=link.pending=link.pending.then(async()=>{
+  if(syncUser!==owner||syncLinks.get(key)!==link||link.blocked)return;
+  const client=await syncClient();
+  const {data,error}=await client.from('blink_profiles')
+   .update({snapshot,revision:link.revision+1})
+   .eq('owner_id',owner).eq('profile_key',key).eq('revision',link.revision)
+   .select('revision').maybeSingle();
+  if(error)throw error;
+  if(!data){
+   link.blocked=true;
+   syncStatus('Ce profil a été modifié sur un autre appareil. Tes données locales sont conservées. Exporte ce profil avant de reprendre la version en ligne.');
+   return;
+  }
+  link.revision=data.revision;
+  if(link.pending===write)syncCheckpoint(owner,key,data.revision);
+  syncStatus('Profil synchronisé.');
+ }).catch(()=>syncStatus('Synchronisation indisponible. Tes séances restent sur cet appareil.'));
+ link.pending=write;
+}
+async function syncSelectedProfile(){
+ const profile=saved,owner=syncUser;
+ if(!owner||profile===guest)return;
+ const key=syncKeyFor(profile);
+ const client=await syncClient();
+ const remote=await loadCloudProfile(key);
+ if(saved!==profile||syncUser!==owner)return;
+ if(remote){
+  if(syncLinks.has(key)&&!syncLinks.get(key).blocked){queueCloudSave(profile);return;}
+  if(!window.confirm('Charger la version en ligne de ce profil ? Exporte d’abord la version locale si tu souhaites la garder.'))return;
+  const old=family.players[family.active],index=family.active;
+  family.players[index]=remote.snapshot;
+  saved=remote.snapshot;
+  if(!persist()){
+   family.players[index]=old;saved=old;
+   throw Error('Enregistrement local indisponible.');
+  }
+  syncLinks.set(key,{revision:remote.revision,pending:Promise.resolve()});
+  syncCheckpoint(owner,key,remote.revision);
+  refreshProfiles();start('train');
+  syncStatus('Profil synchronisé.');
+  return;
+ }
+ const {error}=await client.from('blink_profiles').insert({owner_id:owner,profile_key:key,snapshot:profile});
+ if(error)throw error;
+ syncLinks.set(key,{revision:1,pending:Promise.resolve()});
+ queueCloudSave(profile);
+}
+get('sync-login-form').onsubmit=async event=>{
+ event.preventDefault();
+ const form=event.currentTarget,action=event.submitter?.value;
+ const email=get('sync-email').value.trim(),password=get('sync-password').value;
+ for(const button of form.querySelectorAll('button'))button.disabled=true;
+ try{
+  const client=await syncClient();
+  const result=action==='signup'
+   ? await client.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}})
+   : await client.auth.signInWithPassword({email,password});
+  if(result.error)throw result.error;
+  setSyncSession(result.data.session);
+  form.reset();
+  syncStatus(result.data.session?'Compte parent connecté. Ouvre un profil pour le synchroniser.':'Confirme ton adresse depuis le message Supabase, puis connecte-toi ici.');
+ }catch(error){syncStatus(error.message);}
+ finally{for(const button of form.querySelectorAll('button'))button.disabled=false;}
+};
+get('sync-sign-out').onclick=async()=>{
+ try{
+  const {error}=await (await syncClient()).auth.signOut();
+  if(error)throw error;
+  setSyncSession(null);
+  syncStatus('Compte parent déconnecté.');
+ }catch(error){syncStatus(error.message);}
+};
+get('sync-profile').onclick=async event=>{
+ const button=event.currentTarget;
+ button.disabled=true;
+ try{await syncSelectedProfile();}
+ catch(error){syncStatus(error.message);}
+ finally{button.disabled=false;}
+};
+void syncClient().then(async client=>{
+ const {data}=await client.auth.getSession();
+ setSyncSession(data.session);
+ client.auth.onAuthStateChange((_event,session)=>setSyncSession(session));
+}).catch(()=>syncStatus('Connexion en ligne momentanément indisponible.'));
+
 get('login-form').onsubmit=async event=>{
  event.preventDefault();const name=get('nickname').value.trim(),pin=get('pin').value;
  if(!name||!/^\d{2,3}$/.test(pin)||get('login-submit').disabled)return;
  get('login-submit').disabled=true;
  try{
   const hash=await pinDigest(name,pin);let index=knownName(name),existing=family.players[index];
-  if(existing?.pinHash){if(hash!==existing.pinHash)throw Error('Code incorrect.');}
+  const key=name.toLowerCase(),link=syncLinks.get(key);
+  const remote=syncUser&&!link?await loadCloudProfile(key):null;
+  const checkpoint=syncUser?syncCheckpoint(syncUser,key):null;
+  if(remote&&(!existing||/^\d+$/.test(checkpoint??''))){
+   if(hash!==remote.snapshot?.pinHash)throw Error('Code incorrect.');
+   const previousPlayers=family.players;
+   if(index<0){index=family.players.length;family.players=[...family.players,remote.snapshot];}
+   else family.players=family.players.map((profile,position)=>position===index?remote.snapshot:profile);
+   if(!persist()){family.players=previousPlayers;throw Error('Stockage local indisponible.');}
+   syncLinks.set(key,{revision:remote.revision,pending:Promise.resolve()});
+   syncCheckpoint(syncUser,key,remote.revision);
+  }else if(existing?.pinHash){if(hash!==existing.pinHash)throw Error('Code incorrect.');}
   else{
    if(pin.length!==3)throw Error('Choisis un code à trois chiffres pour ce nouveau profil.');
    const file=get('signup-pgn').files[0];
