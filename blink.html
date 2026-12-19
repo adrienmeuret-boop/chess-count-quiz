@@ -438,6 +438,19 @@ function cleanProfile(input) {
  return player;
 }
 
+function pgnMainLine(game){
+ const headers=game.match(/^[ \t]*\[[^\r\n]*\][ \t]*$/gm)??[];
+ const body=game.replace(/^[ \t]*\[[^\r\n]*\][ \t]*$/gm,'');
+ const line=[];
+ let depth=0;
+ for(const [token] of body.matchAll(/\{[^}]*\}|;[^\n]*|[()]|\$\d+|[!?]+|[^\s{}();$!?]+/g)){
+  if(token==='('){depth++;continue;}
+  if(token===')'){depth=Math.max(0,depth-1);continue;}
+  if(!depth&&!/^[{;$!?]/.test(token))line.push(token);
+ }
+ return headers.join('\n')+'\n\n'+line.join(' ');
+}
+
 async function addPGN(file, player, nickname, chessLoader = () => import('https://esm.sh/chess.js@1.4.0'), minimum=1) {
  if (file.size > 5_000_000) throw Error('Fichier trop volumineux. Utilise un PGN de 5 Mo maximum.');
  const identity=nickname.trim().toLowerCase();
@@ -452,7 +465,7 @@ async function addPGN(file, player, nickname, chessLoader = () => import('https:
  for (const game of games.slice(0,250)) {
   if (read % 8 === 0) await new Promise(resolve=>setTimeout(resolve,0));
   let chess, moves;
-  try { chess = new Chess(); chess.loadPgn(game); moves=chess.history({verbose:true}); }
+  try { chess = new Chess(); chess.loadPgn(pgnMainLine(game)); moves=chess.history({verbose:true}); }
   catch { skipped++; continue; }
   if (!moves.length) { skipped++; continue; }
   read++;
@@ -531,7 +544,7 @@ function mainlineAnnotations(pgn, moves) {
   if(depth) continue;
   if(token.startsWith('{') || token.startsWith(';')) {
    if(/\[%eval\s+(?:[+-]?\d+(?:\.\d+)?|#[+-]?\d+)\s*\]/i.test(token)) analysed=true;
-   if(ply>=0 && /^\{\s*Blunder[.!?,]?\s/i.test(token)) marked.add(ply);
+   if(ply>=0 && /\bBlunder[.!?,]?\s/i.test(token)) marked.add(ply);
    continue;
   }
   if(ply>=0 && (token==='$4'||token==='??')) {marked.add(ply);continue;}
