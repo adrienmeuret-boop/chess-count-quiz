@@ -235,11 +235,11 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 #reward-levels>.reward-grid .reward-row-label small{display:block;color:#b9afa4;font-weight:400;font-size:.67rem}
 #reward-levels>.reward-grid tr[data-selected=true] .reward-row-label{color:#f5f1ec;font-weight:750}
 .reward-celebration{position:fixed;inset:0;pointer-events:none;z-index:10000;overflow:hidden;--reward-size:clamp(132px,24vmin,176px)}
-.reward-pop{position:absolute;left:50%;top:50%;width:var(--reward-size);height:var(--reward-size);display:grid;place-items:center;filter:drop-shadow(0 9px 18px #13100cb3);will-change:transform,opacity}
+.reward-pop{position:absolute;z-index:1;left:50%;top:50%;width:var(--reward-size);height:var(--reward-size);display:grid;place-items:center;filter:drop-shadow(0 9px 18px #13100cb3);will-change:transform,opacity}
 .reward-pop>svg{width:100%;height:100%}
 .reward-pop .reward-flag{position:relative;isolation:isolate;width:76%;height:94%;display:grid;place-items:center;padding-bottom:10%;box-sizing:border-box;font-size:clamp(2.4rem,8vmin,3.8rem);font-weight:800;color:#fff}
 .reward-confetti{position:absolute;left:50%;top:50%;width:6px;height:11px;border-radius:1.5px;will-change:transform,opacity}
-.reward-caption{position:absolute;left:50%;top:calc(50% + var(--reward-size)/2 + 14px);transform:translateX(-50%);box-sizing:border-box;width:max-content;max-width:calc(100% - 24px);text-align:center;background:#24211fee;border:1px solid #51483f;border-radius:8px;padding:9px 21px 10px;color:#f2eee9;box-shadow:0 5px 20px #0004}
+.reward-caption{position:absolute;z-index:2;left:50%;top:calc(50% + var(--reward-size)/2 + 14px);transform:translateX(-50%);box-sizing:border-box;width:max-content;max-width:calc(100% - 24px);text-align:center;background:#24211f;border:1px solid #51483f;border-radius:8px;padding:9px 21px 10px;color:#f2eee9;box-shadow:0 5px 20px #0004}
 .reward-caption strong{display:block;font-size:clamp(1.13rem,4.2vw,1.45rem);font-weight:750;letter-spacing:-.025em;line-height:1.2}
 .reward-caption small{display:block;margin-top:3px;color:#c4bbb1;font-size:clamp(.78rem,2.7vw,.92rem);font-weight:500;line-height:1.2}
 @media(max-height:400px){.reward-celebration{--reward-size:112px}.reward-caption{top:calc(50% + 62px);padding:5px 12px}}
@@ -2867,8 +2867,8 @@ function showRewardAnimationDemo(){
 }
 if(rewardDemo&&new URLSearchParams(location.search).get('format')==='mobile'){
  const frame=document.createElement('iframe');
- const url=new URL(location.href);url.searchParams.delete('format');
- frame.src=url.href;frame.title='Démonstration Blink sur téléphone';frame.style.cssText='display:block;width:min(390px,100%);height:844px;max-height:calc(100dvh - 24px);margin:0 auto;border:1px solid #51483f;border-radius:12px;background:#211e1b;box-sizing:border-box';
+ const url=new URL(location.href);const width=Math.max(320,Math.min(480,Number(url.searchParams.get('largeur'))||390));url.searchParams.delete('format');url.searchParams.delete('largeur');
+ frame.src=url.href;frame.title='Démonstration Blink sur téléphone';frame.style.cssText='display:block;width:min('+width+'px,100%);height:844px;max-height:calc(100dvh - 24px);margin:0 auto;border:1px solid #51483f;border-radius:12px;background:#211e1b;box-sizing:border-box';
  document.body.replaceChildren(frame);
 }
 else if(rewardDemo)showRewardAnimationDemo();
