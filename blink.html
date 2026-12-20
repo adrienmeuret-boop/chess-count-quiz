@@ -243,7 +243,18 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .reward-caption strong{display:block;font-size:clamp(1.13rem,4.2vw,1.45rem);font-weight:750;letter-spacing:-.025em;line-height:1.2}
 .reward-caption small{display:block;margin-top:3px;color:#c4bbb1;font-size:clamp(.78rem,2.7vw,.92rem);font-weight:500;line-height:1.2}
 @media(max-height:400px){.reward-celebration{--reward-size:112px}.reward-caption{top:calc(50% + 62px);padding:5px 12px}}
-@media(max-width:420px){#reward-levels>.reward-grid th{font-size:.68rem;padding-inline:1px}#reward-levels>.reward-grid .reward-row-label{width:52px}#reward-levels>.reward-grid .reward-cell svg{width:36px;height:36px}}
+@media(max-width:420px){
+ #rewards:not(:has(.gallery-grid)){padding:10px;width:calc(100% - 12px)}
+ #rewards>.account-heading{gap:6px}
+ #rewards>.account-heading h2{white-space:nowrap;font-size:clamp(.9rem,4vw,1.1rem)}
+ #rewards>.account-heading form button{padding:7px 9px;font-size:.85rem}
+ #reward-levels>.reward-grid th{font-size:.68rem;padding-inline:1px}
+ #reward-levels>.reward-grid:not(.gallery-grid) thead th:first-child{width:49px}
+ #reward-levels>.reward-grid .reward-row-label{width:auto;white-space:normal;font-size:.67rem}
+ #reward-levels>.reward-grid .reward-cell svg{width:35px;height:35px}
+ #reward-levels>.reward-rules{white-space:normal;line-height:1.55}
+ #reward-levels>.reward-gallery{gap:4px}
+}
 .reward-rules{max-width:480px;margin:12px auto 0;color:#c4bbb1;font-size:clamp(.58rem,2.65vw,.78rem);line-height:1.45;text-align:center;white-space:nowrap}
 #sync-login-form{display:grid;gap:8px}#sync-login-form[hidden]{display:none}#sync-switch,#forgot-password{background:transparent;border-color:transparent;text-decoration:underline}
 #stats-axes{margin:8px 0}
