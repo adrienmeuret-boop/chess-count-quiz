@@ -229,6 +229,15 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 #reward-levels>.reward-grid .reward-cell{height:auto;min-height:44px;flex-direction:column;gap:1px}
 #reward-levels>.reward-grid .reward-cell small{white-space:nowrap;line-height:1.15;font-variant-numeric:tabular-nums}
 #reward-levels>.reward-grid:not(.gallery-grid) thead th{padding:6px 2px}
+#reward-levels>.reward-grid .reward-row-label{width:clamp(48px,15vw,80px);text-align:left;white-space:nowrap;line-height:1.15;padding:3px 1px}
+#reward-levels>.reward-grid .reward-row-label small{display:block;color:#b9afa4;font-weight:400;font-size:.67rem}
+#reward-levels>.reward-grid tr[data-selected=true] .reward-row-label{color:#d9b675}
+.reward-celebration{position:fixed;inset:0;pointer-events:none;z-index:10000;overflow:hidden}
+.reward-pop{position:absolute;left:50%;top:44%;width:92px;height:110px;display:grid;place-items:center;filter:drop-shadow(0 6px 13px #13100cb3);will-change:transform,opacity}
+.reward-pop>svg{width:92px;height:92px}
+.reward-pop .reward-flag{position:relative;isolation:isolate;width:68px;height:88px;display:grid;place-items:center;padding-bottom:8px;box-sizing:border-box;font-size:2rem;font-weight:800;color:#fff}
+.reward-confetti{position:absolute;left:50%;top:44%;width:5px;height:9px;border-radius:1px;will-change:transform,opacity}
+.reward-caption{position:absolute;left:50%;top:calc(44% + 63px);transform:translateX(-50%);white-space:nowrap;background:#2b2723ee;border:1px solid #625548;border-radius:6px;padding:6px 12px;color:#e4dfd7;font-weight:650;font-size:.88rem}
 .reward-rules{max-width:480px;margin:12px auto 0;color:#c4bbb1;font-size:clamp(.58rem,2.65vw,.78rem);line-height:1.45;text-align:center;white-space:nowrap}
 #sync-login-form{display:grid;gap:8px}#sync-login-form[hidden]{display:none}#sync-switch,#forgot-password{background:transparent;border-color:transparent;text-decoration:underline}
 #stats-axes{margin:8px 0}
@@ -1637,7 +1646,10 @@ function finishAnswer(skip=false) {
 function recordResult(restarted=false){
  if(!restarted&&(mode==='train'||mode==='vision'))saved.seen[current.fen]=(saved.seen[current.fen]??0)+1;
  const finished=results.length===queue.length;
+ let newReward=null;
  if(finished||restarted){
+  const beforeLevel=finished&&mode==='train'&&!flashChallenge?completedLevel():0;
+  const beforeRank=finished&&mode==='vision'?earnedRewardRank(sessionLevel,seriesExposure,stage):0;
   const accurate=results.filter(item=>item.ok).map(item=>item.ms).sort((a,b)=>a-b);
   const n=accurate.length;
   const axes={};
@@ -1670,8 +1682,18 @@ function recordResult(restarted=false){
    }
   }
   if(mode==='test')(saved.testRuns??={})[seriesExposure]=testRuns(saved,seriesExposure)+1;
+  if(finished&&!restarted){
+   if(mode==='train'&&!flashChallenge&&saved.visits.at(-1).completedLevel>beforeLevel){
+    newReward={level:saved.visits.at(-1).completedLevel};
+   }else if(mode==='vision'){
+    const rank=medalRank(saved.visits.at(-1));
+    if(rank>beforeRank)newReward={level:sessionLevel,stage,rank};
+   }
+  }
  }
- if(mode!=='vision'||results.length===queue.length)persist();
+ if(mode!=='vision'||finished){
+  if(persist()&&newReward)celebrateReward(newReward);
+ }
 }
 
 function scorePercent(correct,total){return Math.round(100*correct/total);}
@@ -2266,6 +2288,11 @@ function medalRank(v){
  if(v.correct>=freeGalonGoal(v.stage,2,v.exposure).correct)return 2;
  return v.correct>=freeGalonGoal(v.stage,1,v.exposure).correct?1:0;
 }
+function earnedRewardRank(level,exposure,stage){
+ const retained=saved.retainedRewards?.[[level,exposure,stage].join('|')]?.rank??0;
+ const visits=[...(saved.archives??[]).flatMap(c=>c.visits??[]),...saved.visits];
+ return visits.reduce((best,v)=>v.mode==='vision'&&(v.level??1)===level&&v.exposure===exposure&&v.stage===stage?Math.max(best,medalRank(v)):best,retained);
+}
 function launchReward(run){
  get('rewards').close();run();get('action').focus();
 }
@@ -2348,6 +2375,46 @@ function heraldry(stage,level,rank){
  }
  return svg;
 }
+function celebrateReward({level,stage,rank}){
+ const target=get('open-rewards'),reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+ if(document.hidden||!target.animate)return;
+ document.querySelector('.reward-celebration')?.remove();
+ const layer=document.createElement('div');layer.className='reward-celebration';layer.setAttribute('aria-hidden','true');
+ const pop=document.createElement('div');pop.className='reward-pop';
+ if(stage)pop.append(heraldry(stage,level,rank));
+ else{
+  const flag=document.createElement('span');flag.className='level-badge reward-flag';flag.dataset.complete='true';
+  flag.style.setProperty('--flag-hue',String(levelHues[level-1]));flag.textContent=String(level);drawFlag(flag,level);pop.append(flag);
+ }
+ const caption=document.createElement('div');caption.className='reward-caption';
+ caption.textContent=stage?rank+' galon'+(rank>1?'s':'')+' · '+exerciseNames[stage]:'Niveau '+level+' validé';
+ layer.append(pop,caption);document.body.append(layer);
+ const cleanup=()=>layer.remove();
+ if(reduced){pop.style.transform='translate(-50%,-50%)';setTimeout(cleanup,1000);return;}
+ const center='translate(-50%,-50%)';
+ pop.animate([{transform:center+' scale(.25)',opacity:0},{transform:center+' scale(1.09)',opacity:1,offset:.72},{transform:center+' scale(1)',opacity:1}],{duration:380,easing:'ease-out',fill:'forwards'});
+ caption.animate([{opacity:0},{opacity:1}],{duration:300,fill:'forwards'});
+ const colors=['#d9b675','#e4dfd7','hsl('+levelHues[level-1]+' 52% 66%)'];
+ for(let i=0;i<24;i++){
+  const piece=document.createElement('i');piece.className='reward-confetti';piece.style.background=colors[i%colors.length];layer.append(piece);
+  const angle=i*2*Math.PI/24+(Math.random()-.5)*.24,radius=85+Math.random()*65;
+  const dx=Math.cos(angle)*radius,dy=Math.sin(angle)*radius;
+  piece.animate([{transform:'translate(0,0) rotate(0deg)',opacity:0},{transform:'translate('+dx*.75+'px,'+dy*.75+'px) rotate(120deg)',opacity:.9,offset:.4},{transform:'translate('+dx+'px,'+(dy+60)+'px) rotate('+((i%2?1:-1)*260)+'deg)',opacity:0}],{duration:850+Math.random()*300,easing:'ease-out',fill:'forwards'});
+ }
+ setTimeout(()=>{
+  if(!layer.isConnected)return;
+  const from=pop.getBoundingClientRect(),to=target.getBoundingClientRect();
+  const dx=to.left+to.width/2-(from.left+from.width/2),dy=to.top+to.height/2-(from.top+from.height/2);
+  caption.animate([{opacity:1},{opacity:0}],{duration:160,fill:'forwards'});
+  const flight=pop.animate([{transform:center+' scale(1)',opacity:1},{transform:center+' translate('+dx+'px,'+dy+'px) scale(.16)',opacity:.9}],{duration:620,easing:'cubic-bezier(.42,0,.7,1)',fill:'forwards'});
+  flight.onfinish=()=>{cleanup();target.animate([{filter:'brightness(1)'},{filter:'brightness(1.8)',offset:.35},{filter:'brightness(1)'}],{duration:380});};
+ },1050);
+ setTimeout(cleanup,2400);
+}
+function selectRewardLevel(level){
+ rewardLevel=level;drawRewards();
+ get('reward-levels').querySelector('[data-reward-level="'+level+'"]')?.scrollIntoView({block:'nearest'});
+}
 function drawRewards(){
  const root=get('reward-levels');root.replaceChildren();
  const earnedLevel=completedLevel();
@@ -2360,7 +2427,7 @@ function drawRewards(){
  emblem.type='button';
  emblem.setAttribute('aria-label','Grade du parcours, niveau '+unlocked);
  emblem.setAttribute('aria-pressed',String(rewardLevel===unlocked));
- emblem.onclick=()=>{rewardLevel=unlocked;drawRewards();};
+ emblem.onclick=()=>selectRewardLevel(unlocked);
  emblem.className='level-badge';
  emblem.dataset.complete=String(earnedLevel>0);
  emblem.textContent=String(unlocked);
@@ -2376,7 +2443,7 @@ function drawRewards(){
   const earned=n<=earnedLevel;button.disabled=n>available;
   button.textContent=n<=available?String(n):'';button.title='Niveau '+n+(earned?'':' · à valider');
   drawFlag(button,earned?n:0);
-  button.dataset.complete=String(earned);button.onclick=()=>{rewardLevel=n;drawRewards();};badges.append(button);
+  button.dataset.complete=String(earned);button.onclick=()=>selectRewardLevel(n);badges.append(button);
  }
  root.append(badges);
  const h=document.createElement('h3');h.className='free-rewards-title';h.textContent='Jeu libre';root.append(h);
@@ -2386,21 +2453,26 @@ function drawRewards(){
   const th=document.createElement('th');th.textContent=label;header.append(th);
  }
  const body=table.createTBody(),visits=[...(saved.archives??[]).flatMap(c=>c.visits??[]),...saved.visits];
- const ms=freeExposure(rewardLevel);
- const row=body.insertRow(),timing=document.createElement('th');timing.textContent=ms?durationName(ms):'Visible';row.append(timing);
+ for(let level=1;level<=available;level++){
+ const ms=freeExposure(level);
+ const row=body.insertRow(),timing=document.createElement('th');
+ row.dataset.rewardLevel=String(level);row.dataset.selected=String(level===rewardLevel);
+ timing.scope='row';timing.className='reward-row-label';timing.textContent='Niveau '+level;
+ const duration=document.createElement('small');duration.textContent=ms?durationName(ms):'Visible';timing.append(duration);row.append(timing);
  for(const st of pathOrder){
-   const candidates=visits.filter(v=>v.mode==='vision'&&(v.level??1)===rewardLevel&&v.exposure===ms&&v.stage===st);
-   const retained=saved.retainedRewards?.[[rewardLevel,ms,st].join('|')];
+   const candidates=visits.filter(v=>v.mode==='vision'&&(v.level??1)===level&&v.exposure===ms&&v.stage===st);
+   const retained=saved.retainedRewards?.[[level,ms,st].join('|')];
    const rank=Math.max(retained?.rank??0,...candidates.map(medalRank));
    const wins=candidates.filter(v=>medalRank(v)===3&&v.elapsedMs>0);
    const best=Math.min(retained?.record??Infinity,...wins.map(v=>v.elapsedMs));
    const record=!ms&&Number.isFinite(best)?(best>=999000?'999 s':responseDuration(best)):'';
    const b=document.createElement('button');b.type='button';b.className='reward-cell rank-'+rank;
-   b.append(heraldry(st,rewardLevel,rank));
+   b.append(heraldry(st,level,rank));
    if(record){const detail=document.createElement('small');detail.textContent=record;b.append(detail);}
-   b.setAttribute('aria-label',exerciseNames[st]+', niveau '+rewardLevel+', '+timing.textContent+', '+(['sans médaille','bronze','argent','or'][rank]));
-   b.disabled=rewardLevel>available;b.onclick=()=>launchReward(()=>{freeLevel=freeStatsLevel=rewardLevel;get('exercise').value=String(st);start('vision');});
+   b.setAttribute('aria-label',exerciseNames[st]+', niveau '+level+', '+duration.textContent+', '+(['sans médaille','bronze','argent','or'][rank]));
+   b.onclick=()=>launchReward(()=>{freeLevel=freeStatsLevel=level;get('exercise').value=String(st);start('vision');});
    row.insertCell().append(b);
+ }
  }
  root.append(table,rewardRules());
 }
