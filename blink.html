@@ -27,7 +27,7 @@ a{color:#f0c789}table{width:100%;border-collapse:collapse;font-size:.9rem}th,td{
 :root{background:#211e1b;color:#e4dfd7;--accent:#83acda;font:16px system-ui,sans-serif}
 body{max-width:1120px;padding:clamp(12px,3vw,34px)}
 h1{font-size:clamp(1.65rem,4vw,2.4rem);font-weight:650;letter-spacing:-.025em;margin-bottom:15px}
-body{--panel-width:clamp(235px,26vw,290px);--play-gap:16px;--board-limit:clamp(350px,calc(100vh - 185px),780px);--board-width:min(var(--board-limit),max(0px,calc(100% - var(--panel-width) - var(--play-gap))));--play-columns:var(--board-width) var(--panel-width)}
+body{--panel-width:clamp(270px,26vw,290px);--play-gap:16px;--board-limit:clamp(350px,calc(100vh - 185px),780px);--board-width:min(var(--board-limit),max(0px,calc(100% - var(--panel-width) - var(--play-gap))));--play-columns:var(--board-width) var(--panel-width)}
 main{grid-template-columns:var(--play-columns);gap:var(--play-gap)}
 main .play-sidebar>section{background:#2b2723;border:1px solid #413a33;border-radius:6px;padding:18px;margin-top:0;min-width:0;overflow-wrap:anywhere}
 #frame{width:100%;max-width:none;box-shadow:0 6px 20px #0005}
@@ -174,7 +174,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .sq[data-light]:not([data-light="0"]) .coord{color:#302839;text-shadow:0 0 2px #fff}
 #feedback{white-space:pre-line}
 .level-status{display:flex;gap:.5rem;align-items:center;margin-bottom:6px}.level-status #status{margin:0;min-width:0}.level-status select{width:auto;padding:3px 5px;font-size:.85rem}
-#path-map{grid-template-columns:minmax(0,1fr) minmax(max-content,1fr);grid-auto-rows:1fr}#path-map li{white-space:normal;display:grid;align-content:center}
+#path-map{grid-template-columns:minmax(0,.94fr) minmax(0,1.06fr);grid-auto-rows:1fr}#path-map li{white-space:normal;display:grid;align-content:center}
 .badge-levels{grid-template-columns:repeat(10,minmax(0,1fr));gap:3px}
 .level-badge{padding:6px 0;min-width:0;text-align:center}
 .reward-grid{table-layout:fixed}.reward-grid td{min-width:0}.reward-grid thead th,.reward-grid thead th:nth-child(2){white-space:pre-line;line-height:1.1}.reward-grid .reward-cell{width:100%;height:36px;min-height:0;padding:1px 2px;display:flex;align-items:center;justify-content:center;gap:2px}.reward-grid .shield{height:18px;width:17px;font-size:11px}.reward-grid th:first-child{width:13%}
@@ -191,11 +191,13 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .badge-levels .level-badge:disabled{opacity:1}.ornaments{display:block;font-size:.57rem;line-height:1}.reward-grid thead th span{white-space:nowrap}.history-controls{margin-block:12px}.assessment-history li{margin-block:6px}.history-x{width:30px;height:30px;flex:none;padding:0;line-height:1}.progress-controls{align-items:center}
  .assessment-history li>.history-x,#cycle-delete .history-x{width:30px;min-width:30px;height:30px;flex:0 0 30px;padding:0;text-align:center}.progress-controls label:has(#cycle){display:flex;align-items:center;gap:6px}.history-controls{margin-top:12px}.reward-grid thead th{overflow-wrap:normal}
  #account [hidden]{display:none!important}#profile-setup,#password-recovery{display:grid;gap:8px}#cycle-delete:empty,.history-controls:empty{display:none}
-#path-map li{display:block;align-content:center;padding:3px 6px;line-height:1.15}
-#path-map li.attack-step{white-space:nowrap;overflow-wrap:normal}
-#path-map li.attack-step.path-done{display:flex;align-items:center;gap:4px}
+#path-map li,#path-map li.attack-step{display:flex;align-items:center;gap:3px;min-width:0;padding:4px 5px;line-height:1.2;white-space:normal;overflow-wrap:normal}
+#path-map .stage-label{min-width:0;white-space:normal;overflow-wrap:anywhere}
 #path-map .stage-check{flex:none}
-@media(max-width:360px){#path-map li.attack-step{padding-inline:4px;font-size:.75rem}}
+@media(max-width:360px){#path-map li,#path-map li.attack-step{padding-inline:4px;font-size:.74rem}}
+#status{white-space:normal;flex-wrap:wrap}
+#status .status-exercise{overflow:visible;text-overflow:clip;white-space:normal}
+#status .status-exercise{overflow-wrap:anywhere}
 .prompt-king{height:1em;width:1em;vertical-align:-.13em}
 .badge-levels{width:100%;box-sizing:border-box;justify-items:center;align-items:start}
 .badge-levels .level-badge{box-sizing:border-box;width:100%;max-width:34px;min-height:0;height:auto;aspect-ratio:3/4;padding:1px 0 4px;line-height:1}
@@ -222,7 +224,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 #rewards-title #reward-grade-level{font-size:.77em;font-weight:500;color:#c4bbb1}
 #reward-levels>.reward-grade{display:grid;grid-template-columns:1fr;margin:12px auto 16px}
 #reward-levels>.reward-grade .level-badge{display:grid;place-items:center;max-width:43px;font-size:1.15rem;font-weight:800;padding-bottom:8px}
-#reward-levels>.reward-grade .flag-outline .flag-edge{stroke:#d9b675;stroke-width:2px}
+#reward-levels>.reward-grade .flag-outline .flag-edge{stroke:hsl(var(--flag-hue,206) 50% 70%);stroke-width:2px}
 #reward-levels>.reward-gallery{grid-template-columns:repeat(9,minmax(0,1fr));gap:6px;max-width:480px;margin:0 auto 16px}
 #reward-levels>.reward-gallery .level-badge{max-width:42px;font-weight:750}
 #reward-levels>.reward-gallery .level-badge:disabled{max-width:33.75px}
@@ -231,13 +233,17 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 #reward-levels>.reward-grid:not(.gallery-grid) thead th{padding:6px 2px}
 #reward-levels>.reward-grid .reward-row-label{width:clamp(48px,15vw,80px);text-align:left;white-space:nowrap;line-height:1.15;padding:3px 1px}
 #reward-levels>.reward-grid .reward-row-label small{display:block;color:#b9afa4;font-weight:400;font-size:.67rem}
-#reward-levels>.reward-grid tr[data-selected=true] .reward-row-label{color:#d9b675}
-.reward-celebration{position:fixed;inset:0;pointer-events:none;z-index:10000;overflow:hidden}
-.reward-pop{position:absolute;left:50%;top:44%;width:92px;height:110px;display:grid;place-items:center;filter:drop-shadow(0 6px 13px #13100cb3);will-change:transform,opacity}
-.reward-pop>svg{width:92px;height:92px}
-.reward-pop .reward-flag{position:relative;isolation:isolate;width:68px;height:88px;display:grid;place-items:center;padding-bottom:8px;box-sizing:border-box;font-size:2rem;font-weight:800;color:#fff}
-.reward-confetti{position:absolute;left:50%;top:44%;width:5px;height:9px;border-radius:1px;will-change:transform,opacity}
-.reward-caption{position:absolute;left:50%;top:calc(44% + 63px);transform:translateX(-50%);white-space:nowrap;background:#2b2723ee;border:1px solid #625548;border-radius:6px;padding:6px 12px;color:#e4dfd7;font-weight:650;font-size:.88rem}
+#reward-levels>.reward-grid tr[data-selected=true] .reward-row-label{color:#f5f1ec;font-weight:750}
+.reward-celebration{position:fixed;inset:0;pointer-events:none;z-index:10000;overflow:hidden;--reward-size:clamp(132px,24vmin,176px)}
+.reward-pop{position:absolute;left:50%;top:50%;width:var(--reward-size);height:var(--reward-size);display:grid;place-items:center;filter:drop-shadow(0 9px 18px #13100cb3);will-change:transform,opacity}
+.reward-pop>svg{width:100%;height:100%}
+.reward-pop .reward-flag{position:relative;isolation:isolate;width:76%;height:94%;display:grid;place-items:center;padding-bottom:10%;box-sizing:border-box;font-size:clamp(2.4rem,8vmin,3.8rem);font-weight:800;color:#fff}
+.reward-confetti{position:absolute;left:50%;top:50%;width:6px;height:11px;border-radius:1.5px;will-change:transform,opacity}
+.reward-caption{position:absolute;left:50%;top:calc(50% + var(--reward-size)/2 + 14px);transform:translateX(-50%);box-sizing:border-box;width:max-content;max-width:calc(100% - 24px);text-align:center;background:#24211fee;border:1px solid #51483f;border-radius:8px;padding:9px 21px 10px;color:#f2eee9;box-shadow:0 5px 20px #0004}
+.reward-caption strong{display:block;font-size:clamp(1.13rem,4.2vw,1.45rem);font-weight:750;letter-spacing:-.025em;line-height:1.2}
+.reward-caption small{display:block;margin-top:3px;color:#c4bbb1;font-size:clamp(.78rem,2.7vw,.92rem);font-weight:500;line-height:1.2}
+@media(max-height:400px){.reward-celebration{--reward-size:112px}.reward-caption{top:calc(50% + 62px);padding:5px 12px}}
+@media(max-width:420px){#reward-levels>.reward-grid th{font-size:.68rem;padding-inline:1px}#reward-levels>.reward-grid .reward-row-label{width:52px}#reward-levels>.reward-grid .reward-cell svg{width:36px;height:36px}}
 .reward-rules{max-width:480px;margin:12px auto 0;color:#c4bbb1;font-size:clamp(.58rem,2.65vw,.78rem);line-height:1.45;text-align:center;white-space:nowrap}
 #sync-login-form{display:grid;gap:8px}#sync-login-form[hidden]{display:none}#sync-switch,#forgot-password{background:transparent;border-color:transparent;text-decoration:underline}
 #stats-axes{margin:8px 0}
@@ -1404,13 +1410,11 @@ function drawPathMap() {
   if(done)item.className='path-done';
   const label=String(index+1)+' · '+exerciseNames[exercise];
   if(exercise===1)item.classList.add('attack-step');
-  if(exercise===1&&done){
-   const name=document.createElement('span'),check=document.createElement('span');
-   name.textContent=label;
-   check.className='stage-check';
-   check.textContent='✓';
-   item.append(name,check);
-  }else item.textContent=label+(done?' ✓':'');
+  const name=document.createElement('span');
+  name.className='stage-label';name.textContent=label;item.append(name);
+  if(done){
+   const check=document.createElement('span');check.className='stage-check';check.textContent='✓';item.append(check);
+  }
   return item;
  }));
 }
@@ -2389,19 +2393,23 @@ function celebrateReward({level,stage,rank}){
   flag.style.setProperty('--flag-hue',String(levelHues[level-1]));flag.textContent=String(level);drawFlag(flag,level);pop.append(flag);
  }
  const caption=document.createElement('div');caption.className='reward-caption';
- caption.textContent=stage?rank+' galon'+(rank>1?'s':'')+' · '+exerciseNames[stage]:'Niveau '+level+' validé';
+ const captionTitle=document.createElement('strong'),captionDetail=document.createElement('small');
+ captionTitle.textContent=stage?rank+' galon'+(rank>1?'s remportés':' remporté'):'Niveau '+level+' validé';
+ captionDetail.textContent=stage?exerciseNames[stage]+' · Niveau '+level:'Parcours';
+ caption.append(captionTitle,captionDetail);
  layer.append(pop,caption);document.body.append(layer);
  const cleanup=()=>layer.remove();
  if(reduced){pop.style.transform='translate(-50%,-50%)';setTimeout(cleanup,1000);return;}
  const center='translate(-50%,-50%)';
  pop.animate([{transform:center+' scale(.25)',opacity:0},{transform:center+' scale(1.09)',opacity:1,offset:.72},{transform:center+' scale(1)',opacity:1}],{duration:380,easing:'ease-out',fill:'forwards'});
  caption.animate([{opacity:0},{opacity:1}],{duration:300,fill:'forwards'});
- const colors=['#d9b675','#e4dfd7','hsl('+levelHues[level-1]+' 52% 66%)'];
- for(let i=0;i<24;i++){
+ const colors=['#e4dfd7','#aaa6a0','hsl('+levelHues[level-1]+' 65% 62%)','hsl('+levelHues[level-1]+' 55% 78%)'];
+ const spread=Math.min(300,Math.min(window.innerWidth,window.innerHeight)*.46);
+ for(let i=0;i<44;i++){
   const piece=document.createElement('i');piece.className='reward-confetti';piece.style.background=colors[i%colors.length];layer.append(piece);
-  const angle=i*2*Math.PI/24+(Math.random()-.5)*.24,radius=85+Math.random()*65;
+  const angle=i*2*Math.PI/44+(Math.random()-.5)*.16,radius=spread*(.59+Math.random()*.41);
   const dx=Math.cos(angle)*radius,dy=Math.sin(angle)*radius;
-  piece.animate([{transform:'translate(0,0) rotate(0deg)',opacity:0},{transform:'translate('+dx*.75+'px,'+dy*.75+'px) rotate(120deg)',opacity:.9,offset:.4},{transform:'translate('+dx+'px,'+(dy+60)+'px) rotate('+((i%2?1:-1)*260)+'deg)',opacity:0}],{duration:850+Math.random()*300,easing:'ease-out',fill:'forwards'});
+  piece.animate([{transform:'translate(0,0) rotate(0deg)',opacity:0},{transform:'translate('+dx*.75+'px,'+dy*.75+'px) rotate(120deg)',opacity:.9,offset:.4},{transform:'translate('+dx+'px,'+(dy+spread*.27)+'px) rotate('+((i%2?1:-1)*260)+'deg)',opacity:0}],{duration:1000+Math.random()*400,easing:'ease-out',fill:'forwards'});
  }
  setTimeout(()=>{
   if(!layer.isConnected)return;
@@ -2410,8 +2418,8 @@ function celebrateReward({level,stage,rank}){
   caption.animate([{opacity:1},{opacity:0}],{duration:160,fill:'forwards'});
   const flight=pop.animate([{transform:center+' scale(1)',opacity:1},{transform:center+' translate('+dx+'px,'+dy+'px) scale(.16)',opacity:.9}],{duration:620,easing:'cubic-bezier(.42,0,.7,1)',fill:'forwards'});
   flight.onfinish=()=>{cleanup();target.animate([{filter:'brightness(1)'},{filter:'brightness(1.8)',offset:.35},{filter:'brightness(1)'}],{duration:380});};
- },1050);
- setTimeout(cleanup,2400);
+ },1250);
+ setTimeout(cleanup,2700);
 }
 function selectRewardLevel(level){
  rewardLevel=level;drawRewards();
@@ -2857,7 +2865,13 @@ function showRewardAnimationDemo(){
  panel.append(title,actions);document.querySelector('main').before(panel);
  setTimeout(()=>celebrateReward({level:1}),550);
 }
-if(rewardDemo)showRewardAnimationDemo();
+if(rewardDemo&&new URLSearchParams(location.search).get('format')==='mobile'){
+ const frame=document.createElement('iframe');
+ const url=new URL(location.href);url.searchParams.delete('format');
+ frame.src=url.href;frame.title='Démonstration Blink sur téléphone';frame.style.cssText='display:block;width:min(390px,100%);height:844px;max-height:calc(100dvh - 24px);margin:0 auto;border:1px solid #51483f;border-radius:12px;background:#211e1b;box-sizing:border-box';
+ document.body.replaceChildren(frame);
+}
+else if(rewardDemo)showRewardAnimationDemo();
 else if(new URLSearchParams(location.search).get('apercu')==='recompenses')showRewardGallery();
 else{refreshProfiles();start('train');}
 
