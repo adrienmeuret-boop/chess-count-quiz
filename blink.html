@@ -432,6 +432,7 @@ function pieceImage(piece) {
 }
 Object.keys(pieces).forEach(pieceImage);
 const get = id => document.getElementById(id);
+const rewardDemo=new URLSearchParams(location.search).get('apercu')==='animation';
 const limit = 12;
 const key = 'blink-beta-v1';
 const reserveBank = positions.filter(item => item.reserve);
@@ -472,6 +473,7 @@ let inputDevices=new Set();
 let task, seriesExposure, stage, focusIndex, markedTargets, markedLinks, reviewAnswer, flashChallenge, reviewFocus, pathResult;
 let mode = 'train', queue, current, phase, picked, results, started, timer, shown;
 function persist() {
+ if(rewardDemo)return true;
  try {
   if(saved===guest)localStorage.setItem(profilesKey,JSON.stringify(family));
   else{
@@ -2193,7 +2195,7 @@ get('sync-profile').onclick=async event=>{
   else await loadAccountProfile(syncUser);
  }finally{button.disabled=false;}
 };
-void syncClient().then(client=>{
+if(!rewardDemo)void syncClient().then(client=>{
  client.auth.onAuthStateChange((event,session)=>{
   if(event==='PASSWORD_RECOVERY')recoveringPassword=true;
   if(!session)recoveringPassword=false;
@@ -2470,7 +2472,7 @@ function drawRewards(){
    b.append(heraldry(st,level,rank));
    if(record){const detail=document.createElement('small');detail.textContent=record;b.append(detail);}
    b.setAttribute('aria-label',exerciseNames[st]+', niveau '+level+', '+duration.textContent+', '+(['sans médaille','bronze','argent','or'][rank]));
-   b.onclick=()=>launchReward(()=>{freeLevel=freeStatsLevel=level;get('exercise').value=String(st);start('vision');});
+   b.disabled=rewardDemo;b.onclick=()=>launchReward(()=>{freeLevel=freeStatsLevel=level;get('exercise').value=String(st);start('vision');});
    row.insertCell().append(b);
  }
  }
@@ -2837,7 +2839,26 @@ function showRewardGallery(){
  dialog.addEventListener('close',()=>location.replace(location.pathname),{once:true});
  dialog.showModal();
 }
-if(new URLSearchParams(location.search).get('apercu')==='recompenses')showRewardGallery();
+function showRewardAnimationDemo(){
+ saved=blankProfile('Démo');
+ saved.path={...pathState({}),complete:true,completedStages:[...pathOrder]};
+ saved.retainedRewards={'2|0|6':{rank:3,record:null}};
+ start('train');
+ for(const element of [document.querySelector('main'),document.querySelector('.after-game'),get('train'),get('vision'),get('open-account'),get('play-level')])if(element)element.inert=true;
+ get('open-account').textContent='Démo';
+ const panel=document.createElement('section');
+ panel.style.cssText='max-width:480px;margin:12px auto;text-align:center;padding:12px;border:1px solid #51483f;border-radius:6px;background:#2b2723';
+ const title=document.createElement('strong');title.textContent='Aperçu des récompenses';
+ const actions=document.createElement('div');actions.className='actions';actions.style.cssText='justify-content:center;margin-top:8px;flex-wrap:wrap';
+ for(const [label,reward] of [['Fanion',{level:1}],['Blason',{level:2,stage:6,rank:3}]]){
+  const button=document.createElement('button');button.textContent=label;button.onclick=()=>celebrateReward(reward);actions.append(button);
+ }
+ const exit=document.createElement('button');exit.textContent='Retour au jeu';exit.onclick=()=>location.assign(location.pathname);actions.append(exit);
+ panel.append(title,actions);document.querySelector('main').before(panel);
+ setTimeout(()=>celebrateReward({level:1}),550);
+}
+if(rewardDemo)showRewardAnimationDemo();
+else if(new URLSearchParams(location.search).get('apercu')==='recompenses')showRewardGallery();
 else{refreshProfiles();start('train');}
 
 
