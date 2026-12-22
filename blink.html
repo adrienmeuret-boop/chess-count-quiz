@@ -1409,7 +1409,9 @@ function drawPathMap() {
  banner.textContent=flashChallenge?'Défi flash · '+exerciseNames[stage]:'';
  map.hidden=mode!=='train'||Boolean(flashChallenge);
  get('restart-path').hidden=mode!=='train';
- get('restart-stage').hidden=map.hidden||Boolean(flashChallenge)||!current||results.length>=queue.length;
+ const restart=get('restart-stage');
+ restart.textContent=mode==='vision'?'Recommencer l’exercice':'Recommencer l’étape';
+ restart.hidden=(mode!=='vision'&&map.hidden)||!current||results.length>=queue.length;
  if(map.hidden)return;
  const path=pathState(saved);
  const active=pathOrder.indexOf(path.stage);
@@ -2502,7 +2504,7 @@ get('open-account').addEventListener('click',()=>get('account').showModal());
 for(const id of ['compare-cycle','cycle'])get(id).addEventListener('change',drawStats);
 get('restart-stage').addEventListener('click',()=>{
  if(mode==='train'&&!flashChallenge&&results.length>0&&results.length<queue.length)recordResult(true);
- start('train');get('action').focus();
+ start(mode);get('action').focus();
 });
 get('restart-path').addEventListener('click',()=>{
  saved.levelSlots={};
