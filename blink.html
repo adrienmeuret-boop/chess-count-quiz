@@ -2427,8 +2427,9 @@ function celebrateReward({level,stage,rank}){
   caption.animate([{opacity:0},{opacity:1}],{duration:300,fill:'forwards'});
  }
  const colors=['#e4dfd7','#aaa6a0','hsl('+levelHues[level-1]+' 65% 62%)','hsl('+levelHues[level-1]+' 55% 78%)'];
- const spread=Math.min(300,Math.min(window.innerWidth,window.innerHeight)*.46);
- const confettiCount=reduced?44:66;
+ const spreadScale=reduced?1:1.2;
+ const spread=Math.min(300,Math.min(window.innerWidth,window.innerHeight)*.46)*spreadScale;
+ const confettiCount=reduced?44:Math.round(66*spreadScale**2);
  for(let i=0;i<confettiCount;i++){
   const piece=document.createElement('i');piece.className='reward-confetti';piece.style.background=colors[i%colors.length];layer.append(piece);
   const angle=i*2*Math.PI/confettiCount+(Math.random()-.5)*.16,radius=spread*(.59+Math.random()*.41);
