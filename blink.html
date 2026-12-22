@@ -2420,17 +2420,26 @@ function celebrateReward({level,stage,rank}){
  caption.append(captionTitle,captionDetail);
  layer.append(pop,caption);document.body.append(layer);
  const cleanup=()=>layer.remove();
- if(reduced){pop.style.transform='translate(-50%,-50%)';setTimeout(cleanup,1000);return;}
  const center='translate(-50%,-50%)';
- pop.animate([{transform:center+' scale(.25)',opacity:0},{transform:center+' scale(1.09)',opacity:1,offset:.72},{transform:center+' scale(1)',opacity:1}],{duration:380,easing:'ease-out',fill:'forwards'});
- caption.animate([{opacity:0},{opacity:1}],{duration:300,fill:'forwards'});
+ if(reduced)pop.style.transform=center;
+ else{
+  pop.animate([{transform:center+' scale(.25)',opacity:0},{transform:center+' scale(1.09)',opacity:1,offset:.72},{transform:center+' scale(1)',opacity:1}],{duration:380,easing:'ease-out',fill:'forwards'});
+  caption.animate([{opacity:0},{opacity:1}],{duration:300,fill:'forwards'});
+ }
  const colors=['#e4dfd7','#aaa6a0','hsl('+levelHues[level-1]+' 65% 62%)','hsl('+levelHues[level-1]+' 55% 78%)'];
  const spread=Math.min(300,Math.min(window.innerWidth,window.innerHeight)*.46);
- for(let i=0;i<44;i++){
+ const confettiCount=reduced?44:66;
+ for(let i=0;i<confettiCount;i++){
   const piece=document.createElement('i');piece.className='reward-confetti';piece.style.background=colors[i%colors.length];layer.append(piece);
-  const angle=i*2*Math.PI/44+(Math.random()-.5)*.16,radius=spread*(.59+Math.random()*.41);
+  const angle=i*2*Math.PI/confettiCount+(Math.random()-.5)*.16,radius=spread*(.59+Math.random()*.41);
   const dx=Math.cos(angle)*radius,dy=Math.sin(angle)*radius;
-  piece.animate([{transform:'translate(0,0) rotate(0deg)',opacity:0},{transform:'translate('+dx*.75+'px,'+dy*.75+'px) rotate(120deg)',opacity:.9,offset:.4},{transform:'translate('+dx+'px,'+(dy+spread*.27)+'px) rotate('+((i%2?1:-1)*260)+'deg)',opacity:0}],{duration:1000+Math.random()*400,easing:'ease-out',fill:'forwards'});
+  if(reduced)piece.style.transform='translate('+dx+'px,'+dy+'px) rotate('+angle*180/Math.PI+'deg)';
+  else piece.animate([{transform:'translate(0,0) rotate(0deg)',opacity:0},{transform:'translate('+dx*.75+'px,'+dy*.75+'px) rotate(120deg)',opacity:.9,offset:.4},{transform:'translate('+dx+'px,'+(dy+spread*.27)+'px) rotate('+((i%2?1:-1)*260)+'deg)',opacity:0}],{duration:1000+Math.random()*400,easing:'ease-out',fill:'forwards'});
+ }
+ if(reduced){
+  layer.animate([{opacity:1},{opacity:1,offset:.77},{opacity:0}],{duration:1300,fill:'forwards'});
+  setTimeout(cleanup,1300);
+  return;
  }
  setTimeout(()=>{
   if(!layer.isConnected)return;
@@ -2869,8 +2878,9 @@ function showRewardGallery(){
  dialog.showModal();
 }
 function showRewardAnimationDemo(){
+ const previewLevel=new URLSearchParams(location.search).get('niveau')==='3'?2:1;
  saved=blankProfile('Démo');
- saved.path={...pathState({}),complete:true,completedStages:[...pathOrder]};
+ saved.path={...pathState({}),level:previewLevel,complete:true,completedStages:[...pathOrder]};
  saved.retainedRewards={'2|0|6':{rank:3,record:null}};
  start('train');
  for(const element of [document.querySelector('main'),document.querySelector('.after-game'),get('train'),get('vision'),get('open-account'),get('play-level')])if(element)element.inert=true;
@@ -2879,12 +2889,12 @@ function showRewardAnimationDemo(){
  panel.style.cssText='max-width:480px;margin:12px auto;text-align:center;padding:12px;border:1px solid #51483f;border-radius:6px;background:#2b2723';
  const title=document.createElement('strong');title.textContent='Aperçu des récompenses';
  const actions=document.createElement('div');actions.className='actions';actions.style.cssText='justify-content:center;margin-top:8px;flex-wrap:wrap';
- for(const [label,reward] of [['Fanion',{level:1}],['Blason',{level:2,stage:6,rank:3}]]){
+ for(const [label,reward] of [['Fanion',{level:1}],['Passer au niveau 3',{level:2}],['Blason',{level:2,stage:6,rank:3}]]){
   const button=document.createElement('button');button.textContent=label;button.onclick=()=>celebrateReward(reward);actions.append(button);
  }
  const exit=document.createElement('button');exit.textContent='Retour au jeu';exit.onclick=()=>location.assign(location.pathname);actions.append(exit);
  panel.append(title,actions);document.querySelector('main').before(panel);
- setTimeout(()=>celebrateReward({level:1}),550);
+ setTimeout(()=>celebrateReward({level:previewLevel}),550);
 }
 if(rewardDemo&&new URLSearchParams(location.search).get('format')==='mobile'){
  const frame=document.createElement('iframe');
