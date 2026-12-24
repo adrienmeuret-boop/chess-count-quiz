@@ -65,7 +65,7 @@ main{width:100%;box-sizing:border-box}
 #play-panel [hidden]{display:none!important}
 .play-setup{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--play-space);padding-bottom:var(--play-space);border-bottom:1px solid #51483f}
 .play-setup label{font-size:.9rem;color:#c8bfb5}
-#free-conditions{flex-basis:100%;margin:0;text-align:left;font-size:.85rem}
+#free-conditions{margin:0;text-align:left;font-size:.85rem}
 .stats-free-heading{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px}
 .stats-free-heading h2{margin:0}
 .stats-free-heading select{width:auto;font-weight:700}
@@ -260,7 +260,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
  #reward-levels>.reward-rules{white-space:normal;line-height:1.55}
  #reward-levels>.reward-gallery{gap:4px}
 }
-.reward-rules{max-width:480px;margin:12px auto 0;color:#c4bbb1;font-size:clamp(.58rem,2.65vw,.78rem);line-height:1.45;text-align:center;white-space:nowrap}
+.reward-rules{max-width:480px;margin:12px auto 0;color:#c4bbb1;font-size:clamp(.58rem,2.65vw,.78rem);line-height:1.45;text-align:center}
 #sync-login-form{display:grid;gap:8px}#sync-login-form[hidden]{display:none}#sync-switch,#forgot-password{background:transparent;border-color:transparent;text-decoration:underline}
 #stats-axes{margin:8px 0}
 #progress{min-width:0}
@@ -289,7 +289,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .stats-series i{position:relative;width:14px;height:23px;background:#3d3935;border-radius:3px;overflow:hidden}
 .stats-series i span{position:absolute;inset:auto 0 0;background:#738ba3}
 .stats-series>span:last-child i span{background:#8ebceb}
-.stats-goal{font-size:1.02rem;color:#fff}
+.stats-goal{display:grid;gap:2px}
 .stats-free-row .history-x{width:20px;height:20px;margin-block:4px 0}
 @media(max-width:480px){.stats-row.stats-camp{grid-template-columns:minmax(0,1fr);gap:3px}.stats-comparison select{padding-inline:3px}}
 @media(max-width:520px){
@@ -380,7 +380,6 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
    <select id="free-play-level"></select>
    <label id="duration-label" for="duration">Temps d’exposition</label>
    <select id="duration"><option value="0" selected>Pièces visibles</option></select>
-   <p id="free-conditions" class="muted" aria-live="polite"></p>
   </div>
   <p id="play-step"></p>
   <p id="question" aria-live="polite"></p>
@@ -392,6 +391,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
    <button id="none" hidden>Aucune relation</button>
    <button id="skip" hidden>Passer</button>
   </div>
+  <p id="free-conditions" class="muted" aria-live="polite"></p>
   <div id="feedback" aria-live="polite"></div>
   <a id="source" target="_blank" rel="noopener" hidden>Revoir la partie</a>
   <div id="test-review"></div>
@@ -840,12 +840,18 @@ function emptyResponses(results) {
  return results.reduce((sum,row)=>({correct:sum.correct+(row.emptyChecks?.correct??Number(row.emptyResponse&&row.ok)),total:sum.total+(row.emptyChecks?.total??Number(row.emptyResponse))}),{correct:0,total:0});
 }
 function stageObjectivesForHistory(v){return v.stagePassed??(v.correct>=Math.ceil(.75*v.total)&&v.found>=Math.ceil(.85*v.expected)&&v.falseCount<=Math.floor(v.total/4));}
+function pathSeriesLength(exercise,level){
+ if(exercise===6)return 6;
+ return exercise===2?Math.min(limit,4+2*level):limit;
+}
+function pathStageThresholds(exercise,level,total){
+ const strict=exercise===6&&level<=2;
+ const foundRate=strict?1:(exercise===6 ? .90 : .85);
+ return {correct:strict?total:Math.ceil(total*.75),foundRate,falseMax:strict?0:Math.floor(total/4)};
+}
 function stageObjectives(exact,total,found,expected,falseCount) {
- const kingChecks=mode==='train'&&stage===6;
- const strict=kingChecks&&sessionLevel<=2;
- const exactMin=strict?total:Math.ceil(total*.75);
- const foundMin=strict?expected:Math.ceil(expected*(kingChecks ? .90 : .85));
- const falseMax=strict?0:Math.floor(total/4);
+ const {correct:exactMin,foundRate,falseMax}=pathStageThresholds(mode==='train'?stage:null,sessionLevel,total);
+ const foundMin=Math.ceil(expected*foundRate);
  return [
   {label:'Positions exactes',value:exact+'/'+total,goal:'Objectif : au moins '+exactMin+'/'+total,met:exact>=exactMin},
   ...(expected?[{label:'Relations ou cibles repérées',value:found+'/'+expected,goal:'Objectif : au moins '+foundMin+'/'+expected,met:found>=foundMin}]:[]),
@@ -991,7 +997,8 @@ function start(nextMode, challenge=null, selectedExposure=Number(get('duration')
   const candidates=ranked.filter(r=>r.load<=Math.min(10,2+level));
   candidates.sort((a,b)=>a.seen-b.seen||a.random-b.random);
   const targeted=candidates.map(r=>({r,score:score(r.item)})).filter(v=>v.score>0).sort((a,b)=>b.score-a.score).slice(0,2).map(v=>v.r);
-  queue=path.complete&&mode==='train'&&!challenge?[]:[...targeted,...candidates.filter(r=>!targeted.includes(r)).slice(0,6-targeted.length)].sort((a,b)=>a.random-b.random).map(r=>r.item);
+  const seriesLimit=pathSeriesLength(stage,level);
+  queue=path.complete&&mode==='train'&&!challenge?[]:[...targeted,...candidates.filter(r=>!targeted.includes(r)).slice(0,seriesLimit-targeted.length)].sort((a,b)=>a.random-b.random).map(r=>r.item);
  }else{
  const defaultBank=positions.filter(item=>!item.reserve);
  const suitable=item=>stage!==5||/[brq]/i.test(item.fen)&&relationTask(item,5).king;
@@ -999,7 +1006,7 @@ function start(nextMode, challenge=null, selectedExposure=Number(get('duration')
  let bank=(saved.useBank&&saved.bank.length?saved.bank:defaultBank).filter(suitable);
  if(!bank.length)bank=defaultPool.slice();
  const standard=mode==='train'&&!challenge;
- const seriesLimit=standard&&stage===2?Math.min(limit,4+2*path.level):limit;
+ const seriesLimit=standard?pathSeriesLength(stage,path.level):limit;
  if(mode==='vision'||mode==='train'&&(!path.complete||challenge)){
   const candidates=levelBank(bank,stage,sessionLevel);
   bank=candidates.length>=seriesLimit?candidates:levelBank([...bank,...defaultPool],stage,sessionLevel);
@@ -1689,7 +1696,7 @@ function recordResult(restarted=false){
 
   const flashObjectives=flashChallenge?stageObjectives(n,results.length,found,expected,falseCount):null;
   if(flashObjectives)pathResult={objectives:flashObjectives,passed:flashObjectives.every(row=>row.met)};
-  saved.visits.push({device:inputDevices.size===1?[...inputDevices][0]:inputDevices.size?'mixed':'unknown',probe:results.find(r=>r.probe)?.ok,scoreVersion:2,flashPassed:flashObjectives?pathResult.passed:undefined,mode,stage,elapsedMs:sum('ms'),level:sessionLevel,exposure:seriesExposure,timedGalon:mode==='vision'&&!seriesExposure||undefined,axes,found,expected,falseCount,emptyResponses:emptyResponses(results),correct:n,total:results.length,date:new Date().toISOString(),
+  saved.visits.push({device:inputDevices.size===1?[...inputDevices][0]:inputDevices.size?'mixed':'unknown',probe:results.find(r=>r.probe)?.ok,scoreVersion:2,flashPassed:flashObjectives?pathResult.passed:undefined,mode,stage,elapsedMs:sum('ms'),level:sessionLevel,exposure:seriesExposure,galonRule:mode==='vision'?2:undefined,timedGalon:mode==='vision'&&!seriesExposure||undefined,axes,found,expected,falseCount,emptyResponses:emptyResponses(results),correct:n,total:results.length,date:new Date().toISOString(),
    ms:n?(accurate[Math.floor((n-1)/2)]+accurate[Math.floor(n/2)])/2:null});
   if(mode==='train'&&!flashChallenge){
    const visit=saved.visits.at(-1);
@@ -1890,7 +1897,7 @@ function drawFreeScores(visits){
  const archived=(saved.archives??[]).flatMap(cycle=>cycle.visits??[]);
  for(const stage of pathOrder){
   const key=[level,exposure,stage].join('|');
-  const matches=v=>isStatsSession(v,'vision')&&v.stage===stage&&(v.level??1)===level&&v.exposure===exposure&&v.total===freeGalonGoal(stage,1,exposure).total;
+  const matches=v=>isStatsSession(v,'vision')&&v.stage===stage&&(v.level??1)===level&&v.exposure===exposure&&v.total===freeSeriesLength(stage);
   const list=visits.filter(matches),last=list.at(-1);
   const tr=body.insertRow();tr.className='stats-free-row';tr.setAttribute('role','row');
   const label=statsElement('th',exerciseNames[stage]);label.scope='row';label.setAttribute('role','rowheader');
@@ -1918,10 +1925,10 @@ function drawFreeScores(visits){
   goal.setAttribute('role','cell');goal.dataset.mobileLabel='Prochain galon';
   if(rank>=3)goal.append(statsElement('strong','3 galons acquis'));
   else{
-   const next=freeGalonGoal(stage,rank+1,exposure);
-   goal.append(statsElement('strong',next.correct+'/'+next.total+' à réussir','stats-goal'),
-    statsElement('small',['1ᵉʳ galon','2ᵉ galon','3ᵉ galon · sans fausse alerte'][rank]));
-   if(next.maxMs)goal.append(statsElement('small',(next.maxMs/1000)+' s maximum sur la série'));
+   const next=freeGalonGoal(stage,level,rank+1,exposure);
+   const conditions=statsElement('div',undefined,'stats-goal');
+   for(const text of [['1ᵉʳ galon','2ᵉ galon','3ᵉ galon'][rank],...freeGalonConditions(next)])conditions.append(statsElement('span',text));
+   goal.append(conditions);
   }
  }
  root.replaceChildren(wrap);
@@ -2295,25 +2302,48 @@ get('replace-pgn').addEventListener('change',async event=>{
   if(player===saved)status.textContent='Remplacement impossible. '+error.message;
  }finally{input.disabled=addInput.disabled=false;}
 });
-function rewardRules(){
+function freeSeriesLength(stage){return stage===6?pathSeriesLength(stage,1):limit;}
+function rewardRules(level){
  const note=document.createElement('p');
  note.className='reward-rules';
- note.title='Pour 3 galons, évite les fausses alertes. En pièces visibles, termine en 30 s maximum pour Cases d’échec ou 60 s pour les autres exercices.';
- note.textContent='Galons : 1 · 4/6 ou 8/12\u00a0\u00a0\u00a0 2 · 5/6 ou 11/12\u00a0\u00a0\u00a0 3 · 6/6 ou 12/12';
+ const score=stage=>{
+  const {correct,total}=freeGalonGoal(stage,level,1,freeExposure(level));
+  return correct+'/'+total;
+ };
+ note.textContent='1ᵉʳ galon · Cases d’échec '+score(6)+' · Attaque/Défense et Relier '+score(1)+' · Balayer '+score(2);
  return note;
 }
-function freeGalonGoal(stage,rank,exposure){
- const total=stage===6?6:limit;
- const correct=rank===1?Math.ceil(.65*total):rank===2?(stage===6?5:Math.ceil(.85*total)):total;
- return {total,correct,perfect:rank===3,maxMs:rank===3&&!exposure?total*5000:null};
+function freeGalonGoal(stage,level,rank,exposure){
+ const total=freeSeriesLength(stage),pathTotal=pathSeriesLength(stage,level);
+ const path=pathStageThresholds(stage,level,pathTotal);
+ const minimum=Math.ceil(path.correct*total/pathTotal);
+ const correct=rank===3?total:rank===2?Math.max(minimum,stage===6?5:Math.ceil(.85*total)):minimum;
+ const falseMax=rank===3||rank===2&&stage===6?0:Math.floor(path.falseMax*total/pathTotal);
+ const maxMs=exposure?null:rank===3?total*5000:rank===2&&stage===6&&level<=2?45000:null;
+ return {total,correct,foundRate:path.foundRate,falseMax,maxMs};
+}
+function freeGalonConditions({correct,total,foundRate,falseMax,maxMs}){
+ const conditions=[correct+'/'+total+' positions exactes'];
+ if(correct<total)conditions.push(Math.round(foundRate*100)+' % des réponses attendues au minimum');
+ if(falseMax===0)conditions.push('Aucune fausse alerte');
+ else if(correct<total)conditions.push(falseMax+' fausse'+(falseMax>1?'s':'')+' alerte'+(falseMax>1?'s':'')+' maximum');
+ if(maxMs)conditions.push((maxMs/1000)+' s maximum sur la série');
+ return conditions;
 }
 function medalRank(v){
- if(v.mode!=='vision'||v.total!==(v.stage===6?6:limit))return 0;
- const third=freeGalonGoal(v.stage,3,v.exposure);
- const timeMet=!v.timedGalon||!third.maxMs||Number.isFinite(v.elapsedMs)&&v.elapsedMs<=third.maxMs;
- if(v.correct===third.correct&&!v.falseCount&&timeMet)return 3;
- if(v.correct>=freeGalonGoal(v.stage,2,v.exposure).correct)return 2;
- return v.correct>=freeGalonGoal(v.stage,1,v.exposure).correct?1:0;
+ if(v.mode!=='vision'||v.total!==freeSeriesLength(v.stage))return 0;
+ if(v.galonRule!==2){
+  const timeMet=!v.timedGalon||Number.isFinite(v.elapsedMs)&&v.elapsedMs<=v.total*5000;
+  if(v.correct===v.total&&!v.falseCount&&timeMet)return 3;
+  if(v.correct>=(v.stage===6?5:Math.ceil(.85*v.total)))return 2;
+  return v.correct>=Math.ceil(.65*v.total)?1:0;
+ }
+ for(const rank of [3,2,1]){
+  const goal=freeGalonGoal(v.stage,v.level??1,rank,v.exposure);
+  if(v.correct>=goal.correct&&v.found>=Math.ceil(v.expected*goal.foundRate)&&v.falseCount<=goal.falseMax&&
+   (!goal.maxMs||Number.isFinite(v.elapsedMs)&&v.elapsedMs<=goal.maxMs))return rank;
+ }
+ return 0;
 }
 function earnedRewardRank(level,exposure,stage){
  const retained=saved.retainedRewards?.[[level,exposure,stage].join('|')]?.rank??0;
@@ -2511,11 +2541,12 @@ function drawRewards(){
    b.append(heraldry(st,level,rank));
    if(record){const detail=document.createElement('small');detail.textContent=record;b.append(detail);}
    b.setAttribute('aria-label',exerciseNames[st]+', niveau '+level+', '+duration.textContent+', '+(['sans médaille','bronze','argent','or'][rank]));
-   b.disabled=rewardDemo;b.onclick=()=>launchReward(()=>{freeLevel=freeStatsLevel=level;get('exercise').value=String(st);start('vision');});
+   if(rank<3)b.title=freeGalonConditions(freeGalonGoal(st,level,rank+1,ms)).join(' · ');
+    b.disabled=rewardDemo;b.onclick=()=>launchReward(()=>{freeLevel=freeStatsLevel=level;get('exercise').value=String(st);start('vision');});
    row.insertCell().append(b);
  }
  }
- root.append(table,rewardRules());
+ root.append(table,rewardRules(rewardLevel));
 }
 get('open-rewards').addEventListener('click',()=>{rewardLevel=Math.min(sessionLevel,freeAvailableLevel());drawRewards();get('rewards').showModal();});
 get('open-account').addEventListener('click',()=>get('account').showModal());
@@ -2604,7 +2635,7 @@ const kingBank=[{"fen":"rnbqk1nr/pppp1ppp/8/2b1p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQ
 let kingTimer;
 function stopKingExposure(exit=true){clearTimeout(kingTimer);get('board').classList.remove('king-mask');if(exit)get('board').classList.remove('king-board');}
 const kingExercise=(()=>{const el=get;
-let review=false,drag=null;
+let review=false,awaitingStart=false,drag=null;
 let picks=new Set(),royal=new Set();
 let pairs;
 const together=()=>sessionLevel>=3;
@@ -2626,7 +2657,7 @@ function setup(){
  el('board').replaceChildren();
  for(const [i,sq] of order.entries()){
   const b=document.createElement('button'),p=board[sq];b.dataset.square=sq;b.type='button';b.className='sq'+((i+Math.floor(i/8))%2?' dark':'');b.setAttribute('aria-label',sq);
-  if(p){const glyph=document.createTextNode(pieces[p]);b.append(glyph);pieceImage(p).then(src=>{if(src){const img=new Image();img.className='piece';img.alt='';img.draggable=false;img.src=src;glyph.replaceWith(img);}});}
+  if(p&&!awaitingStart){const glyph=document.createTextNode(pieces[p]);b.append(glyph);pieceImage(p).then(src=>{if(src){const img=new Image();img.className='piece';img.alt='';img.draggable=false;img.src=src;glyph.replaceWith(img);}});}
   const c=document.createElement('span');c.className='coord';c.textContent=sq;b.append(c);el('board').append(b);
  }
  paint();
@@ -2763,6 +2794,7 @@ function paint(){
  const a=el('action'),choices=phase==='king'?royal:picks;
  a.textContent=review?(!opponentKing?'Lire le roi '+campName(board[king]!=='K'):results.length+1===queue.length?'Voir le bilan':'Position suivante'):(together()?pairs.some(p=>(phase==='king'?p.royal:p.picks).size):choices.size)?'Valider':'Aucun échec';
  if(together()&&review)a.textContent=results.length+1===queue.length?'Voir le bilan':'Position suivante';
+ if(awaitingStart)a.textContent='Commencer';
 }
 const grid=el('board');
 function hit(e){
@@ -2772,7 +2804,7 @@ function hit(e){
  const cell=(offset,size)=>Math.max(0,Math.min(7,Math.floor(8*offset/size)));
  return order[8*cell(e.clientY-rect.top,rect.height)+cell(e.clientX-rect.left,rect.width)];
 }
-grid.onpointerdown=e=>{if(stage!==6||!current||review||drag||e.button!==0)return;inputDevices.add(e.pointerType||'unknown');const from=hit(e);if(!from||!board[from])return;
+grid.onpointerdown=e=>{if(stage!==6||!current||awaitingStart||review||drag||e.button!==0)return;inputDevices.add(e.pointerType||'unknown');const from=hit(e);if(!from||!board[from])return;
  if(together()){const whitePlayer=current.fen.split(' ')[1]==='b',whitePiece=board[from]===board[from].toUpperCase();selectKing(phase==='king'?whitePlayer!==whitePiece:whitePlayer===whitePiece);}
  e.preventDefault();drag={id:e.pointerId,from,over:from};grid.setPointerCapture(e.pointerId);};
 grid.onpointermove=e=>{if(drag?.id===e.pointerId){const over=hit(e);if(over!==drag.over){drag.over=over;paint();}}};
@@ -2804,6 +2836,7 @@ function finishPosition(){
  if(!seriesExposure&&!together()&&opponentKing)message+='\nTemps de réponse : '+responseDuration(totals.ms);
 }
 function act(){
+ if(awaitingStart){awaitingStart=false;resetRead();return;}
  if(review){
   if(opponentKing||together()){
    totals.ok=totals.found===totals.expected&&!totals.falseCount;
@@ -2847,7 +2880,12 @@ function open(){
  get('question').hidden=get('action').hidden=false;
  get('action').disabled=false;
  get('exercise').disabled=get('duration').disabled=mode!=='vision';
- drawPathMap();drawStats();resetRead();
+ awaitingStart=results.length===0;
+ drawPathMap();drawStats();
+ if(awaitingStart){
+  review=false;phase='king';message=royalResult='';drag=null;
+  setup();
+ }else resetRead();
 }
 return {open,act};
 })();
@@ -2874,7 +2912,7 @@ function showRewardGallery(){
    for(const rank of (level?[1,2,3]:[0]))group.append(heraldry(stage,level||1,rank));
   }
  }
- root.replaceChildren(table,rewardRules());
+ root.replaceChildren(table,rewardRules(1));
  dialog.addEventListener('close',()=>location.replace(location.pathname),{once:true});
  dialog.showModal();
 }
