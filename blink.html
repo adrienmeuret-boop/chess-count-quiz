@@ -65,7 +65,7 @@ main{width:100%;box-sizing:border-box}
 #play-panel [hidden]{display:none!important}
 .play-setup{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--play-space);padding-bottom:var(--play-space);border-bottom:1px solid #51483f}
 .play-setup label{font-size:.9rem;color:#c8bfb5}
-#free-conditions{margin:0;text-align:left;font-size:.85rem}
+#free-conditions,#king-rules{margin:0;text-align:left;font-size:.85rem}
 .stats-free-heading{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px}
 .stats-free-heading h2{margin:0}
 .stats-free-heading select{width:auto;font-weight:700}
@@ -391,6 +391,7 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
    <button id="none" hidden>Aucune relation</button>
    <button id="skip" hidden>Passer</button>
   </div>
+  <p id="king-rules" class="muted" hidden></p>
   <p id="free-conditions" class="muted" aria-live="polite"></p>
   <div id="feedback" aria-live="polite"></div>
   <a id="source" target="_blank" rel="noopener" hidden>Revoir la partie</a>
@@ -599,7 +600,7 @@ async function addPGN(file, player, nickname, chessLoader=loadChess, minimum=1) 
  const pgn = (await file.text()).replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').trim();
  const games = pgn.split(/\n[\t ]*\n(?=\s*\[[A-Z][A-Za-z0-9_]*\s+")/).filter(Boolean);
  const unique = new Map(player.bank.map(item=>[item.fen+' '+item.white,item]));
- let read=0, skipped=0, matched=0;
+ let read=0, skipped=0, matched=0, updatedFen=0;
  const audit={games:0,counts:{},axes:{},blunders:0,mistakes:0,visionErrors:{total:0,axes:{}}};const seenGames=new Set();
  const originalSize=unique.size;
  for (const game of games.slice(0,250)) {
@@ -642,6 +643,7 @@ async function addPGN(file, player, nickname, chessLoader=loadChess, minimum=1) 
    const source=site?site+'#'+ply:null;
    if(unique.has(key)){
     const previous=unique.get(key);
+    if(!previous.fullFen)updatedFen++;
     if(!previous.fullFen||!previous.gamePhase||source&&!previous.source)
      unique.set(key,{...previous,turn:previous.turn??turn,fullFen:previous.fullFen??move.before,source:previous.source??source,gamePhase:previous.gamePhase??phases.get(move.before)});
     continue;
@@ -656,7 +658,7 @@ async function addPGN(file, player, nickname, chessLoader=loadChess, minimum=1) 
  if(matched<minimum)throw Error(matched+'/'+minimum+' parties distinctes pour '+nickname+'.');
  player.bank=[...unique.values()];
  if(audit.games>=50) player.diagnostic={...audit,annotated:true};
- return {read,skipped,matched,baseline:audit.axes,visionErrors:audit.visionErrors,audited:audit.games,blunders:audit.blunders,mistakes:audit.mistakes,added:unique.size-originalSize,remaining:Math.max(0,games.length-250)};
+ return {read,skipped,matched,baseline:audit.axes,visionErrors:audit.visionErrors,audited:audit.games,blunders:audit.blunders,mistakes:audit.mistakes,added:unique.size-originalSize,updatedFen,remaining:Math.max(0,games.length-250)};
 }
 
 function motif(piece, from, to) {
@@ -970,7 +972,6 @@ function levelBank(bank,stage,level){
 const personalKingCache=new WeakMap();
 function kingPosition(item,Chess){
  const turn=item.turn==='w'||item.turn==='b'?item.turn:item.white?'b':'w';
- const legacyKingFen=!item.fullFen;
  const fen=item.fullFen??item.fen+' '+turn+' - - 0 1';
  const [layout,side,castling,enPassant,halfmove,fullmove]=fen.split(' ');
  const other=side==='w'?'b':'w';
@@ -983,19 +984,23 @@ function kingPosition(item,Chess){
   const opposite=new Chess([layout,other,castling,'-',halfmove,fullmove].join(' '));
   if(actual.isCheck()||opposite.isCheck())return null;
   const checksFor=(chess,target)=>{
-   const checks=[];
+   const checks=[],checkingSquares=new Set(),specialMoves=[];
    for(const move of chess.moves({verbose:true})){
+    const stroke=move.from+move.to;
+    if(move.isKingsideCastle()||move.isQueensideCastle()||move.isEnPassant())specialMoves.push(stroke);
     if(!/[+#]$/.test(move.san))continue;
-    // The exercise asks for a piece and its checking square.
-    // Skip positions with checks that the current interaction cannot represent.
-    if(move.promotion||!controls(piecesFromFen(move.after.split(' ')[0]),move.to,target))return null;
-    checks.push(move.from+move.to);
+    if(move.promotion)return null;
+    checks.push(stroke);
+    // For a discovered check or castling, the checking piece may stay put or be the rook.
+    for(const square of new Chess(move.after).attackers(target,chess.turn()))checkingSquares.add(square);
    }
-   return checks;
+   return {checks,checkingSquares:[...checkingSquares],specialMoves};
   };
-  const moves=checksFor(actual,kings[other]),ownChecks=checksFor(opposite,kings[side]);
-  if(!moves||!ownChecks)return null;
-  return {fen,moves,ownChecks,personal:true,legacyKingFen};
+  const attack=checksFor(actual,kings[other]),defence=checksFor(opposite,kings[side]);
+  if(!attack||!defence)return null;
+  return {fen,moves:attack.checks,ownChecks:defence.checks,
+   checkingSquares:[attack.checkingSquares,defence.checkingSquares],
+   specialMoves:[...attack.specialMoves,...defence.specialMoves],personal:true};
  }catch{return null;}
 }
 async function personalKingPositions(player,level,limit,active){
@@ -1543,7 +1548,7 @@ function colorRelationWords(element){
  }));
 }
 function render() {
- get('play-step').hidden=false;get('selection-count').hidden=false;
+ get('play-step').hidden=false;get('selection-count').hidden=false;get('king-rules').hidden=true;
  shown=phase==='flash'||phase==='review'||((phase==='answer'||phase==='links'||phase==='links-ready')&&!seriesExposure);
  get('duration').disabled=get('exercise').disabled=mode!=='vision'&&phase!=='ready'&&phase!=='done';
  const status=get('status');
@@ -2352,7 +2357,7 @@ get('pgn').addEventListener('change',async event=>{
    }
   }
   if(persist() && player===saved) get('profile-status').textContent=stats.read+' parties rejouées · '+stats.audited+' analysées pour ton côté · '+stats.added+' positions ajoutées · '+stats.skipped+' parties ignorées.'+
-   (stats.remaining ? ' Limite de 250 parties par import.' : '')+(stats.audited<50?' Diagnostic : importe 50 parties analysées par Lichess, avec évaluations et annotations PGN, et vérifie ton pseudo.':'')+(stats.added ? '' : ' Aucune nouvelle capture à relation unique trouvée.');
+   (stats.remaining ? ' Limite de 250 parties par import.' : '')+(stats.audited<50?' Diagnostic : importe 50 parties analysées par Lichess, avec évaluations et annotations PGN, et vérifie ton pseudo.':'')+(stats.updatedFen?' '+stats.updatedFen+' positions mises à jour avec les informations de la partie.':stats.added?'':' Aucune nouvelle capture à relation unique trouvée.');
  } catch(error) { get('profile-status').textContent='Import PGN impossible. '+error.message; }
  finally { event.target.value=''; get('pgn').disabled=false; }
 });
@@ -2719,6 +2724,13 @@ get('restore').addEventListener('change',async event=>{
  finally{event.target.value='';}
 });
 const kingBank=[{"fen":"rnbqk1nr/pppp1ppp/8/2b1p3/2B1P3/8/PPPP1PPP/RNBQK1NR w KQkq - 2 3","moves":["c4f7"],"ownChecks":["c5f2"]},{"fen":"6k1/5pp1/8/8/4N3/8/P7/K7 w - - 0 1","moves":["e4f6"],"ownChecks":[]},{"fen":"rnb1kbnr/ppp1pppp/8/3q4/8/2N5/PPPP1PPP/R1BQKBNR b KQkq - 1 3","moves":["d5e6","d5e5","d5e4","d5d2"],"ownChecks":["f1b5"]},{"fen":"r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4","moves":["h5f7","h5e5","c4f7"],"ownChecks":[]},{"fen":"r1bqk2r/pppp1ppp/2n2n2/1Bb1p3/4P3/5N2/PPPP1PPP/RNBQ1RK1 w kq - 6 5","moves":[],"ownChecks":["c5f2"]},{"fen":"rnb1kbnr/pppp1ppp/8/4p2Q/4P2q/8/PPPP1PPP/RNB1KBNR w KQkq - 2 3","moves":["h5f7","h5e5"],"ownChecks":["h4f2","h4e4"]},{"fen":"1r4k1/p3qpp1/1bp4p/8/1P3Q2/P5P1/5PKP/3R4 w - - 0 1","moves":["f4b8","f4f7","d1d8"],"ownChecks":["e7e4"]},{"fen":"5k1r/Q4p2/3bb3/4p1N1/4P3/1r5p/2K2B2/R6R w - - 0 1","moves":["a7a8","a7b8","a7e7","a7f7","g5e6","g5h7"],"ownChecks":["b3c3","b3b2"]},{"fen":"2kr3B/pp1bb3/1q4pp/2p2p2/2Bpn3/1N3Q2/PPP2PPP/3RR1K1 b - - 0 1","moves":[],"ownChecks":[]},{"fen":"r4rk1/ppq1b1pp/5n2/2p5/2NB1P2/2NP4/PPP1Q1PP/R2R2K1 b - - 0 1","moves":[],"ownChecks":["e2e6"]},{"fen":"r3qrk1/2pb4/p2bp3/1p1pN1pQ/3PP3/2P1P1B1/PP4PP/R4RK1 w - - 0 1","moves":["h5g6","h5f7","h5h7","h5h8","h5g5","f1f8"],"ownChecks":["f8f1"]},{"fen":"r5k1/2pN4/p3p3/1p1p2pq/3PP3/2P1P1b1/PP4PP/5RK1 w - - 0 1","moves":["d7f6","f1f8"],"ownChecks":["h5h2","g3h2","g3f2"]},{"fen":"6k1/8/1n5p/K1p2pp1/2P5/N3n2r/8/8 w - - 0 1","moves":[],"ownChecks":["b6c4","e3c4"]},{"fen":"6k1/2r5/1K5p/1N6/8/4npp1/8/8 w - - 0 1","moves":[],"ownChecks":["c7c6","c7b7","e3c4","e3d5"]},{"fen":"r2q1rk1/ppp1ppBp/3p2p1/7n/4P3/2N2QPP/PPP2P2/R4RK1 b - - 0 1","moves":[],"ownChecks":["f3f7"]},{"fen":"r4rk1/ppp1pq1p/3p2p1/3NP1n1/4RP2/5Q1P/PPP2P2/3R2K1 b - - 0 1","moves":["g5h3","g5f3"],"ownChecks":["d5e7","d5f6"]},{"fen":"2N2r2/pp4kp/3pP1p1/8/4RP2/5n1P/PqP2P2/3R1K2 b - - 0 1","moves":["f3h2","f3d2","b2b5"],"ownChecks":[]},{"fen":"r4rk1/7R/2b2Pp1/p1p1p1P1/4P3/p2P4/NPPQ2B1/1K6 b - - 0 1","moves":[],"ownChecks":["h7h8","h7g7","f6f7"]},{"fen":"rn1qr1k1/ppp2ppp/3b4/6B1/N1bPn3/5N2/PPK2PPP/R2Q1B1R w - - 0 1","moves":[],"ownChecks":["c4d3","c4b3"]},{"fen":"rn1qr1k1/2p2ppp/p2b4/1p1B4/N2P4/5n2/PPK2PPP/R2QR3 w - - 0 1","moves":["d5f7","e1e8"],"ownChecks":["e8e2","f3d4","f3e1"]},{"fen":"8/7p/7k/PR3np1/1P4r1/3K4/8/8 w - - 0 1","moves":["b5b6"],"ownChecks":["g4g3","g4d4"]},{"fen":"8/ppk5/2p2p2/2B1p1N1/2P1P1P1/2P4r/P7/R2B1RK1 b - - 0 1","moves":["h3h1","h3g3"],"ownChecks":["c5b6","c5d6","g5e6"]},{"fen":"r1b2k1r/ppp2Npp/2np4/8/2BQ4/B7/P5PP/R5K1 b - - 0 1","moves":[],"ownChecks":["d4d6","d4g7","a3d6"]},{"fen":"r4k1N/ppp3pp/3pB3/8/3n4/B7/P5PP/R5K1 b - - 0 1","moves":["d4f3","d4e2"],"ownChecks":["h8g6","a3d6","a1f1"]},{"fen":"r1b2rk1/pp4pp/2p1pq2/3p1p2/4Pb2/2PB1P2/PP1Q2PP/4RRK1 w - - 0 1","moves":[],"ownChecks":["f6d4","f4h2","f4e3"]},{"fen":"6k1/1r4pp/2K1n3/8/8/8/8/8 w - - 0 1","moves":[],"ownChecks":["b7c7","b7b6","e6d8","e6d4"]},{"fen":"6k1/6p1/4n3/3K4/7p/8/8/8 w - - 0 1","moves":[],"ownChecks":["e6c7","e6f4"]},{"fen":"6k1/pppb2pp/2n5/4p3/6P1/1P1P1r1r/PB2K1N1/R1b5 w - - 0 1","moves":[],"ownChecks":["c6d4","f3f2","f3e3"]},{"fen":"r1b2rk1/ppp2ppp/8/3qb3/2P5/3B4/P1P1QPPP/R1B2RK1 w - - 0 1","moves":["d3h7"],"ownChecks":["d5g2","e5h2"]},{"fen":"r4rk1/1pq2pp1/p1b1p2p/3p2N1/6QP/2b5/PPP2PP1/2KR3R w - - 0 1","moves":[],"ownChecks":["c7f4","c3d2","c3b2"]},{"fen":"8/5p1k/6pP/6P1/8/1K6/5r2/q2R4 w - - 0 1","moves":[],"ownChecks":["f2f3","f2b2","a1a2","a1a3","a1a4","a1b2","a1c3","a1b1","a1d1"]},{"fen":"2r2rk1/5pp1/p1b1p1qp/1p2P3/1b3BP1/2N5/PPR3PN/4QR1K b - - 0 1","moves":["c6g2"],"ownChecks":[]},{"fen":"r4Nk1/ppp1prb1/2npp2n/7Q/3PP3/2N4P/PPP2PP1/R1B2RK1 b - - 0 1","moves":[],"ownChecks":["h5f7"]},{"fen":"5r2/pp2p1k1/2pp4/8/4PN2/7P/PPP2PP1/R4RK1 b - - 0 1","moves":[],"ownChecks":["f4e6","f4h5"]},{"fen":"8/pp2p3/2pp4/4k3/4PR2/7P/PPP2PP1/R5K1 b - - 0 1","moves":[],"ownChecks":["f4f5"]},{"fen":"r5k1/pppb2pp/3bp2r/3p4/3P1P2/2P1Pq2/PP4PP/R1B2RK1 w - - 0 1","moves":[],"ownChecks":["f3g2","f3f2","f3f1","f3e3"]},{"fen":"r6k/pp4pp/1b2Bp2/4BP2/8/2Pr4/PPP4P/1K1R4 w - - 0 1","moves":[],"ownChecks":["d3d1"]},{"fen":"2r1N3/pp2Bk1p/4R1p1/2p2p2/8/2P5/PPB2PPP/R5K1 b - - 0 1","moves":[],"ownChecks":["e8d6","e6f6"]},{"fen":"2kr3r/Qp4pp/n1p2pq1/4pN2/1P6/P1NP3P/2P2PP1/R4RK1 b - - 0 1","moves":["g6g2"],"ownChecks":["a7a8","a7b8","a7b7","f5d6","f5e7"]},{"fen":"r6r/pp1k2bp/3p4/4ppB1/P1P5/2P2N2/5PPP/3Rn1K1 w - - 0 1","moves":["f3e5","d1d6"],"ownChecks":["e1f3"]},{"fen":"8/pp5p/3p4/3k1N2/r3p3/2r1R2P/5PP1/6K1 w - - 0 1","moves":["f5e7","e3d3"],"ownChecks":["a4a1","c3c1"]},{"fen":"2kr3r/ppp3pp/2n5/3Nn3/1bP5/1K6/PP4PP/R1B2R2 w - - 0 1","moves":["d5b6","d5e7"],"ownChecks":["c6d4","c6a5"]},{"fen":"2kr3r/ppp3pp/8/3Nn3/K1P2B2/8/PP4PP/n4R2 w - - 0 1","moves":["d5b6","d5e7"],"ownChecks":["b7b5"]},{"fen":"2kr3r/ppp3pp/8/3NB3/K1Pn4/8/PP4PP/5R2 w - - 0 1","moves":["d5b6","d5e7"],"ownChecks":["b7b5"]},{"fen":"2krr3/ppp3pp/8/P4p2/1b1p4/2P3P1/5P1P/R2n2K1 w - - 0 1","moves":[],"ownChecks":["e8e1"]},{"fen":"1r3rk1/p1p2pbp/5np1/1B2p3/Q1b1p2P/1PN5/1qnP1PP1/3R1RK1 w - - 0 1","moves":[],"ownChecks":[]},{"fen":"4rBk1/p4ppp/8/2p5/6n1/4p1P1/PPP3PP/R3R1K1 b - - 0 1","moves":[],"ownChecks":[]},{"fen":"r2q1rk1/1p3ppp/pPN5/P7/nb1p4/8/3P1PPP/R1B1R1K1 w - - 0 1","moves":["c6e7"],"ownChecks":[]},{"fen":"6k1/8/6p1/8/2R3rp/2P5/1K6/8 b - - 0 1","moves":["g4g2"],"ownChecks":["c4c8"]},{"fen":"r1r3k1/1p3p2/1q5n/6b1/8/1P3N1P/P1p2PP1/2R1R1K1 w - - 0 1","moves":["e1e8"],"ownChecks":["b6f2"]},{"fen":"r3r1k1/1p3p2/7n/2q5/4N3/1P5P/P4PP1/4R1K1 w - - 0 1","moves":["e4f6"],"ownChecks":["c5f2"]},{"fen":"1k2r3/1p1r4/p3P3/3pR3/7p/2P5/P5PP/3R2K1 w - - 0 1","moves":[],"ownChecks":[]},{"fen":"3q1rk1/6pp/R1Nbpn2/3p1p2/3P1B2/2P1P3/1r2bPPP/2Q2RK1 w - - 0 1","moves":["c6e7"],"ownChecks":[]},{"fen":"2kr1r2/ppp3pp/6b1/8/1PP1P1P1/P2P4/4K2P/R1b2B1R w - - 0 1","moves":[],"ownChecks":["f8f2"]},{"fen":"r3b1k1/pp5p/1b2p1pB/4Np2/1P1R4/P1N5/5PPP/2R3K1 b - - 0 1","moves":[],"ownChecks":[]},{"fen":"r3b1k1/pp4Bp/4p1p1/5p2/1P6/P1N2N2/5PPP/2R3K1 b - - 0 1","moves":[],"ownChecks":[]},{"fen":"rnb2r2/ppk1q1p1/2pp1b2/5Q2/2BP4/8/PPP2PPP/RN3RK1 b - - 0 1","moves":[],"ownChecks":["f5d7","f5c8","f5a5"]},{"fen":"r4rk1/pp1nqppp/2pR4/4N3/2B5/2N1P2P/PPP3P1/R5K1 b - - 0 1","moves":[],"ownChecks":["c4f7"]},{"fen":"1r3rk1/R4ppp/2p5/8/2B5/2N1q2P/PPP3PK/R7 b - - 0 1","moves":["e3e5","e3f4","e3g3","e3h3","e3g1"],"ownChecks":["c4f7"]},{"fen":"rnb2rk1/pp1pnpb1/2pq3B/8/3N4/2PB4/PP1K1P2/R5Q1 b - - 0 1","moves":["d6h6","d6f4"],"ownChecks":["d3h7","g1g7"]},{"fen":"rn3rk1/pp3pb1/2ppN2q/8/8/2PQ4/PPK2P2/6R1 b - - 0 1","moves":["h6d2","h6c1"],"ownChecks":["d3h7","g1g7"]},{"fen":"rn3rk1/1b2q2p/p7/1p1p1Np1/2p1nB2/2P5/PP3PPP/R2QRBK1 b - - 0 1","moves":[],"ownChecks":["f5e7","f5h6","d1d5"]},{"fen":"r6k/6qp/p7/5Q2/3P4/P6n/1PP5/2K5 w - - 0 1","moves":["f5c8","f5f8","f5h7"],"ownChecks":["g7h6","g7g5","g7g1"]},{"fen":"r1bq4/p5pp/3Nk3/1p1pn3/3p1r2/5Q2/PPP2PPP/R3R1K1 b - - 0 1","moves":[],"ownChecks":["f3d5","f3g4","f3h3","e1e5"]},{"fen":"r1b5/p5pp/4k3/1p1pq3/3p1Q2/8/PPP2PPP/4R1K1 b - - 0 1","moves":["e5e1"],"ownChecks":["f4e5","f4f5","f4f6","f4f7","f4h6","f4g4","e1e5"]},{"fen":"r4rk1/1pp2ppp/pq3n2/8/2P5/N2P1b1P/PP2B3/2KR3R w - - 0 1","moves":[],"ownChecks":["b6e3","b6b2"]},{"fen":"r1bq1rk1/pppnppb1/3p1Bpp/8/2BPP3/2N2N2/PPP2PPP/R2Q1RK1 b - - 0 1","moves":[],"ownChecks":["c4f7"]},{"fen":"2b1r1k1/1pp2pb1/3q2pp/r3p3/p5Q1/P1NB4/1PP1RPPP/R5K1 b - - 0 1","moves":[],"ownChecks":[]},{"fen":"4r1k1/1pp2pb1/3N2pp/r3p3/p5b1/P2B4/1PP1RPPP/R5K1 b - - 0 1","moves":[],"ownChecks":[]},{"fen":"2r3k1/3R1pb1/3p2p1/4p2p/p7/P2P1P2/1P4PP/2R3K1 b - - 0 1","moves":["c8c1"],"ownChecks":["d7d8","c1c8"]},{"fen":"8/4R3/7k/8/5Kp1/8/p7/4r3 b - - 0 1","moves":["e1e4","e1f1"],"ownChecks":["e7h7","e7e6"]},{"fen":"r4rk1/ppp2ppp/5b2/3q1b2/8/2P2B1P/PP3PP1/RNB1R1K1 w - - 0 1","moves":[],"ownChecks":[]},{"fen":"r4rk1/pp3p2/1q3p1b/2p4Q/3p1B2/1B1P3P/PPP1R1P1/4R1K1 b - - 0 1","moves":[],"ownChecks":["h5g6","h5f7","h5g4","h5g5","b3f7"]},{"fen":"4Rr1k/pp3p2/7q/2p2Q2/3p2RP/1B1P4/PPP3P1/6K1 b - - 0 1","moves":["h6e3","h6c1"],"ownChecks":["e8f8","f5f6","f5h7","f5e5","g4g8"]},{"fen":"2kr1b2/pp1bnp1p/2nr4/3p4/5B1P/1PNBP3/P1PP4/2KR2NR w - - 0 1","moves":[],"ownChecks":[]},{"fen":"r5k1/pppn2pp/3n4/4p1B1/8/1PN4P/PK2R1P1/r7 w - - 0 1","moves":[],"ownChecks":["d6c4","a1a2","a1b1"]},{"fen":"6k1/3n2p1/Npp2r1p/1nB1p3/8/1P5P/PK1R2P1/8 w - - 0 1","moves":[],"ownChecks":[]},{"fen":"r2k1B2/1pp4r/p2pBp2/4q3/4P3/5Q2/PPP2PP1/3RRK2 b - - 0 1","moves":["h7h1","e5b5"],"ownChecks":["f8e7","f3f6","d1d6"]},{"fen":"4rrk1/Bp3pb1/6pp/3R4/q7/5Q2/5PPP/3R2K1 b - - 0 1","moves":["e8e1","a4d1"],"ownChecks":["f3f7"]},{"fen":"r2q3r/pp1k2p1/3PRn2/2pQ4/7p/2P2N1P/P1P2PP1/R1B3K1 b - - 0 1","moves":[],"ownChecks":["e6e7","d5c6","d5b7","f3e5"]},{"fen":"7R/3p2kp/2p2np1/8/3p4/3P4/2K1BPPP/7R b - - 0 1","moves":[],"ownChecks":["h8h7","h8g8"]},{"fen":"8/3R3p/2p2npk/8/3p4/1K1P2P1/4BP1P/8 b - - 0 1","moves":[],"ownChecks":["d7h7"]},{"fen":"8/4P3/8/5p2/1p3P2/4K3/1k1r4/8 w - - 0 1","moves":[],"ownChecks":["d2d3","d2e2"]},{"fen":"r4rk1/p2B1p1p/1p2pn2/2bP4/5B2/2N5/PPP2PPP/R4RK1 b - - 0 1","moves":["c5f2"],"ownChecks":[]},{"fen":"r5k1/p2n1r1p/1p2p3/2B5/8/2N5/PPP2PPP/R4RK1 b - - 0 1","moves":[],"ownChecks":[]},{"fen":"r1b4B/ppk2B1p/2p3n1/2b1p3/4P3/2N5/PPP2PPP/R2R2K1 b - - 0 1","moves":["c5f2"],"ownChecks":["h8e5","c3b5","c3d5","d1d7"]},{"fen":"8/p7/8/5R1P/N2R2B1/4k3/r5PK/8 b - - 0 1","moves":["a2g2"],"ownChecks":["f5f3","f5e5","d4e4","d4d3"]},{"fen":"8/p3Nkp1/8/4p3/6R1/8/PPP1NP2/1K6 b - - 0 1","moves":[],"ownChecks":["g4g7","g4f4"]},{"fen":"8/p5p1/8/4pk2/4N1R1/8/PPP2P2/1K6 b - - 0 1","moves":[],"ownChecks":["e4d6","e4g3","g4g5","g4f4"]},{"fen":"r5k1/1pq1b2p/p3ppnB/2P2b2/Q1P5/8/PP3PPP/3r1RK1 w - - 0 1","moves":["a4e8"],"ownChecks":["c7h2","d1f1"]},{"fen":"8/1Q2nk1p/p3pp1B/2b5/2P1b3/6P1/PP3P1P/6K1 w - - 0 1","moves":["b7e7"],"ownChecks":["c5f2"]},{"fen":"8/8/4k3/p1p3p1/P1n5/1P6/7n/4K3 w - - 0 1","moves":[],"ownChecks":["h2f3"]},{"fen":"8/8/8/p1p1k3/P1P3p1/6K1/7n/8 w - - 0 1","moves":[],"ownChecks":["h2f1"]},{"fen":"2krr3/ppp2ppp/5n2/8/8/N4P2/P2P1P1P/R2K1b1R w - - 0 1","moves":[],"ownChecks":["d8d2","e8e1","f1e2"]},{"fen":"8/8/1k6/p7/1p1r2p1/7p/7K/1n3R2 w - - 0 1","moves":["f1f6"],"ownChecks":["d4d2","g4g3"]},{"fen":"8/8/8/8/1p6/pk1r2Rp/7K/8 w - - 0 1","moves":["g3d3"],"ownChecks":[]},{"fen":"r1bq1rk1/pp4pp/2pbp3/3p1p2/3PB2P/2P1Pn2/PP3PP1/RN1Q1K1R w - - 0 1","moves":[],"ownChecks":["f3h2","f3d2"]},{"fen":"3r2k1/pp3ppp/3q1n2/8/3P4/5P1P/P5P1/3nKb2 w - - 0 1","moves":[],"ownChecks":["d8e8","d6e7","d6e6","d6e5","d6g3","d6b4"]},{"fen":"r1r3k1/b4ppp/p1p2q2/1p6/1P1p4/3B4/PQ3PPP/4RnK1 w - - 0 1","moves":["d3h7","e1e8"],"ownChecks":["f6f2"]},{"fen":"r5k1/p4pp1/2p4p/2P1Pn2/P2Q4/8/6PP/4R1K1 b - - 0 1","moves":[],"ownChecks":["d4d8"]},{"fen":"3r4/p4pp1/P1p4p/2k5/3R2PP/4K3/8/8 b - - 0 1","moves":["d8e8"],"ownChecks":["d4d5","d4c4"]},{"fen":"7R/1p3k2/7q/p1p5/1P6/2P3PB/P4PP1/4R1K1 b - - 0 1","moves":[],"ownChecks":["h8h7","h8f8","h3e6","e1e7"]},{"fen":"rn3rk1/ppp3pp/3bqn2/8/8/2N2N2/PP1P1PPP/R1B1R1K1 w - - 0 1","moves":[],"ownChecks":["d6h2","e6e1"]},{"fen":"6k1/6pp/p1n5/1p2N3/8/1P3Pn1/PB1P1KP1/r7 w - - 0 1","moves":[],"ownChecks":["g3e4","g3h1","a1f1"]},{"fen":"6k1/6pp/p7/1p2n3/8/1P3Pn1/P2P1KP1/B7 w - - 0 1","moves":[],"ownChecks":["e5g4","e5d3","g3e4","g3h1"]},{"fen":"8/4k1pp/p7/1p1PBn2/6P1/1P3P2/P4K2/8 w - - 0 1","moves":["d5d6","e5d6","e5f6"],"ownChecks":[]},{"fen":"rnb2rk1/ppp1bppp/3pR3/3N4/3P4/3B1N2/PPP2PPP/R2Q2K1 b - - 0 1","moves":[],"ownChecks":["d5e7","d5f6","d3h7"]},{"fen":"r5k1/ppp3pp/3b4/3Np3/8/2P2N2/PPK4P/2R1Br2 b - - 0 1","moves":["f1f2"],"ownChecks":["d5e7","d5f6"]},{"fen":"r1b2k1N/pppp1B1p/5p2/4p3/4P3/8/PPnP1KPP/RNB4R b - - 0 1","moves":[],"ownChecks":["h8g6"]},{"fen":"r5b1/6P1/1kpp2RB/1p2p3/p2NP2P/2N5/PP3K2/3B4 b - - 0 1","moves":["a8f8"],"ownChecks":["c3a4","c3d5"]}];
+kingBank.push(
+ {"fen":"5k2/8/8/8/8/8/8/4K2R w K - 0 1","moves":["h1h8","h1f1","e1g1"],"ownChecks":[],"checkingSquares":[["h8","f1"],[]],"specialMoves":["e1g1"]},
+ {"fen":"r3k3/8/8/8/8/8/8/3K4 b q - 0 1","moves":["a8d8","a8a1","e8c8"],"ownChecks":[],"checkingSquares":[["d8","a1"],[]],"specialMoves":["e8c8"]},
+ {"fen":"8/4k3/8/3pP3/8/8/8/K7 w - d6 0 2","moves":["e5d6"],"ownChecks":[],"checkingSquares":[["d6"],[]],"specialMoves":["e5d6"]},
+ {"fen":"8/8/8/R2pP2k/8/8/8/K7 w - d6 0 2","moves":["e5d6"],"ownChecks":[],"checkingSquares":[["a5"],[]],"specialMoves":["e5d6"]},
+ {"fen":"k7/8/8/8/3Pp3/8/4K3/8 b - d3 0 2","moves":["e4d3"],"ownChecks":[],"checkingSquares":[["d3"],[]],"specialMoves":["e4d3"]}
+);
 let kingTimer;
 function stopKingExposure(exit=true){clearTimeout(kingTimer);get('board').classList.remove('king-mask');if(exit)get('board').classList.remove('king-board');}
 const kingExercise=(()=>{const el=get;
@@ -2772,7 +2784,10 @@ function royalRay(square){
  return end;
 }
 function toggle(set,key){if(set.has(key))set.delete(key);else set.add(key);}
-function expectedRays(){return new Set(checkingMoves().map(m=>royalRay(m.slice(2))));}
+function expectedRays(){
+ const squares=current.checkingSquares?.[Number(opponentKing)]??checkingMoves().map(move=>move.slice(2));
+ return new Set(squares.map(royalRay).filter(Boolean));
+}
 function compare(label,guesses,expected){
  const missing=[...expected].filter(x=>!guesses.has(x)),extra=[...guesses].filter(x=>!expected.has(x));
  const format=x=>x.length===4?x.slice(0,2)+' → '+x.slice(2):king+' → '+x;
@@ -2792,10 +2807,10 @@ function validStroke(from,to){
  const straight=dx===0||dy===0,diagonal=dx===dy;
  switch(piece.toLowerCase()){
   case 'n': return dx*dy===2;
-  case 'k': return Math.max(dx,dy)===1;
+  case 'k': return Math.max(dx,dy)===1||Boolean(current.specialMoves?.includes(from+to));
   case 'p': {
    const forward=white?1:-1;
-   if(dx===1)return step===forward&&Boolean(target||to===current.fen.split(' ')[3]);
+   if(dx===1)return step===forward&&Boolean(target||current.specialMoves?.includes(from+to));
    if(dx||target)return false;
    if(step===forward)return true;
    return step===2*forward&&Number(from[1])===(white?2:7)&&!board[from[0]+(Number(from[1])+forward)];
@@ -2963,10 +2978,19 @@ function open(){
  pairs=[0,1].map(()=>({royal:new Set(),picks:new Set()}));({picks,royal}=pairs[0]);opponentKing=false;grid.classList.add('king-board');
  get('arrow').replaceChildren();get('test-review').replaceChildren();
  get('action').parentElement.querySelector('.flash-challenge')?.remove();
- for(const id of ['clear','skip','none','source','selection-count'])get(id).hidden=true;
- const step=get('play-step');
- step.hidden=!current.legacyKingFen;
- step.textContent=current.legacyKingFen?'Roque et prise en passant hors exercice pour cette position.':'';
+ for(const id of ['clear','skip','none','source','play-step','selection-count'])get(id).hidden=true;
+ const step=get('king-rules'),special=current.specialMoves??[];
+ const castles=special.filter(move=>move[0]==='e'&&'cg'.includes(move[2])&&move[1]===move[3]);
+ const enPassant=special.find(move=>move[1]!==move[3]);
+ const rules=castles.map(move=>(move[2]==='g'?'Petit':'Grand')+' roque '+(move[1]==='1'?'blanc':'noir')+' possible');
+ if(castles.length)rules.push('Trace le déplacement du roi pour roquer');
+ if(enPassant){
+  const [,rank,file]=enPassant;
+  const black=rank==='5';
+  rules.push('Dernier coup '+(black?'noir':'blanc')+' '+file+(black?'7':'2')+' → '+file+rank);
+ }
+ step.textContent=rules.join(' · ');
+ step.hidden=!step.textContent;
  get('question').hidden=get('action').hidden=false;
  get('action').disabled=false;
  get('exercise').disabled=get('duration').disabled=mode!=='vision';
