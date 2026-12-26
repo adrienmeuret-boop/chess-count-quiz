@@ -455,7 +455,9 @@ function pieceImage(piece) {
 }
 Object.keys(pieces).forEach(pieceImage);
 const get = id => document.getElementById(id);
-const rewardDemo=new URLSearchParams(location.search).get('apercu')==='animation';
+const previewType=new URLSearchParams(location.search).get('apercu');
+const rewardDemo=previewType==='animation';
+const levelDemo=previewType==='niveaux';
 const limit = 12;
 const key = 'blink-beta-v1';
 const reserveBank = positions.filter(item => item.reserve);
@@ -497,7 +499,7 @@ let task, seriesExposure, stage, focusIndex, markedTargets, markedLinks, reviewA
 let mode = 'train', queue, current, phase, picked, results, started, timer, shown;
 let seriesRequest=0;
 function persist() {
- if(rewardDemo)return true;
+ if(rewardDemo||levelDemo)return true;
  try {
   if(saved===guest)localStorage.setItem(profilesKey,JSON.stringify(family));
   else{
@@ -563,7 +565,7 @@ function cleanProfile(input) {
  player.seen = Object.fromEntries(Object.entries(input.seen ?? {}).slice(0,3000).filter(([fen,n])=>validFen(fen)&&Number.isInteger(n)&&n>=0));
  player.visits = (Array.isArray(input.visits)? input.visits : []).slice(-400).filter(v=>v&&['train','vision','test','assessment'].includes(v.mode)&&
   typeof v.date==='string'&&Number.isInteger(v.correct)&&Number.isInteger(v.total)&&v.total>0);
- player.retainedRewards=Object.fromEntries(Object.entries(input.retainedRewards??{}).filter(([key,row])=>/^\d+\|\d+\|[1246]$/.test(key)&&[1,2,3].includes(row?.rank)&&(row.record===null||Number.isFinite(row.record)&&row.record>0)));
+ player.retainedRewards=Object.fromEntries(Object.entries(input.retainedRewards??{}).filter(([key,row])=>/^(?:3\|)?\d+\|\d+\|[1246]$/.test(key)&&[1,2,3].includes(row?.rank)&&(row.record===null||Number.isFinite(row.record)&&row.record>0)));
  player.testOffset = Number.isInteger(input.testOffset) ? Math.max(0,Math.min(testBank.length,input.testOffset)) : 0;
  player.useBank = Boolean(input.useBank && player.bank.length);
  player.probes=Array.isArray(input.probes)?input.probes.filter(validFen):[];
@@ -848,9 +850,10 @@ function emptyResponses(results) {
  return results.reduce((sum,row)=>({correct:sum.correct+(row.emptyChecks?.correct??Number(row.emptyResponse&&row.ok)),total:sum.total+(row.emptyChecks?.total??Number(row.emptyResponse))}),{correct:0,total:0});
 }
 function stageObjectivesForHistory(v){return v.stagePassed??(v.correct>=Math.ceil(.75*v.total)&&v.found>=Math.ceil(.85*v.expected)&&v.falseCount<=Math.floor(v.total/4));}
-function pathSeriesLength(exercise,level){
+function pathSeriesLength(exercise,level,legacy=false){
  if(exercise===6)return 6;
- return exercise===2?Math.min(limit,4+2*level):limit;
+ if(exercise===2)return legacy?Math.min(limit,4+2*level):6;
+ return limit;
 }
 function pathStageThresholds(exercise,level,total){
  const strict=exercise===6&&level<=2;
@@ -887,9 +890,18 @@ function progressPath(player, objectives, axes) {
  player.path=p;
  return passed;
 }
-// Exposure is in milliseconds. Free play accumulates the timings introduced so far.
-const levelTiming=[0,0,10000,8000,6500,5000,4000,3000,2200,1500];
-const freeExposure=level=>levelTiming[level-1];
+// Each row is [exposure in ms, exercise-specific limits]. Sequential readings
+// in Cases d’échec use a separate exposure for each king.
+const exerciseLevels={
+ 6:[[0,2],[0,2],[0,4],[15000,4],[12000,4],[24000,4],[20000,4],[20000,5],[16000,5],[12000,5]],
+ 1:[[0,1],[0,2],[0,3],[12000,3],[10000,3],[8000,3],[8000,3],[6000,3],[5000,3],[4000,3]],
+ 4:[[0,1,1],[0,1,2],[0,2,3],[12000,2,3],[10000,2,3],[0,2,4],[14000,2,4],[12000,2,4],[10000,2,4],[10000,3,5]],
+ 2:[[0,1,3],[0,2,5],[0,2,6],[16000,2,6],[14000,2,6],[12000,2,6],[0,2,6],[16000,2,6],[14000,2,6],[14000,3,8]]
+};
+const legacyLevelTiming=[0,0,10000,8000,6500,5000,4000,3000,2200,1500];
+const exerciseExposure=(exercise,level)=>(exerciseLevels[exercise]?.[level-1]??[])[0]??legacyLevelTiming[level-1];
+const kingReading=level=>level===1?'single':level<6?'sequential':'together';
+const kingChecksLimit=level=>exerciseLevels[6][level-1][1];
 const freeAvailableLevel=()=>Math.min(maxLevel,completedLevel()+1);
 let freeLevel=1,freeStatsLevel=1,sessionLevel=1,rewardLevel=1;
 function currentPathVisit(visit){
@@ -918,11 +930,24 @@ function levelPicker(){
  get('free-play-level').hidden=get('free-level-label').hidden=!free;
  if(free)levelOptions(get('free-play-level'),freeAvailableLevel(),sessionLevel);
 }
+function exposureLabel(exercise,level,ms){
+ if(!ms)return 'Pièces visibles';
+ return durationName(ms)+(exercise===6&&kingReading(level)==='sequential'?' par roi':'');
+}
 function freeConditions(exercise,level){
- const ms=freeExposure(level);
- const duration=ms?durationName(ms)+' d’observation · Puis les pièces sont masquées':'Pièces visibles pendant la réponse';
- if(exercise===6)return duration+' · '+(level<3?'Un roi à la fois':'Les deux rois ensemble')+' · Jusqu’à '+Math.min(10,2+level)+' coups d’échec par position';
- if((exercise===4&&level>=4)||(exercise===2&&level>=5))return duration+' · Les deux camps';
+ const ms=exerciseExposure(exercise,level);
+ const duration=ms?durationName(ms)+' d’observation'+(exercise===6&&kingReading(level)==='sequential'?' par roi':'')+' · Puis les pièces sont masquées':'Pièces visibles pendant la réponse';
+ if(exercise===6){
+  const reading=kingReading(level);
+  const scope=reading==='single'?'Un seul roi par position':reading==='sequential'?'Les deux rois l’un après l’autre':'Les deux rois ensemble';
+  return duration+' · '+scope+' · Jusqu’à '+kingChecksLimit(level)+' coups d’échec par position';
+ }
+ if(exercise===2||exercise===4){
+  const both=bothCamps(exercise,level);
+  const [,count,load]=exerciseLevels[exercise][level-1];
+  const limits=exercise===2?count+' cible'+(count===1?'':'s')+' et '+load+' réponses max.':'Jusqu’à '+count+' attaquant'+(count===1?'':'s')+' et '+load+' lien'+(load===1?'':'s');
+  return duration+' · '+(both?'Les deux camps':'Un camp par position')+' · '+limits;
+ }
  return duration;
 }
 function flashButton(level,ms) {
@@ -933,6 +958,11 @@ function flashButton(level,ms) {
  button.setAttribute('aria-label','Défi flash facultatif · '+durationName(ms));
  button.addEventListener('click',()=>start('train',{stage:level,ms}));
  return button;
+}
+function medianResponse(rows){
+ const times=rows.map(row=>row.ms).filter(Number.isFinite).sort((a,b)=>a-b);
+ const size=times.length;
+ return size?(times[Math.floor((size-1)/2)]+times[Math.floor(size/2)])/2:null;
 }
 function responseDuration(ms){return (ms/1000).toLocaleString('fr',{minimumFractionDigits:1,maximumFractionDigits:1})+' s';}
 function durationName(ms) {return ms ? (ms/1000).toLocaleString('fr')+' s' : 'Pièces visibles';}
@@ -946,28 +976,29 @@ function advanceLevel(player){
  return true;
 }
 function levelBank(bank,stage,level){
- const rank=item=>{
-  const task=relationTask(item,stage);
-  const load=(stage===2||stage===5?task.targets.length:0)+task.links.length;
-  const pieces=Object.keys(piecesFromFen(item.fen)).length;
-  return {item,load,targets:task.targets.length,score:load*8+pieces*.35+(Number(item.distance)||0)};
- };
- const ranked=[...new Map(bank.map(item=>[item.fen,item])).values()].map(rank).sort((a,b)=>a.score-b.score);
- if(stage===1&&level===1){
-  const one=ranked.filter(x=>x.load===1),several=ranked.filter(x=>x.load>=2&&x.load<=3);
-  return [...one.slice(0,30),...several.slice(0,15)].map(x=>x.item);
+ const rules=exerciseLevels[stage]?.[level-1];
+ const unique=[...new Map(bank.map(item=>[item.fen,item])).values()];
+ if(!rules)return unique;
+ const [,count,load]=rules;
+ const preferred=[],others=[];
+ for(const item of unique){
+  const task=relationTask(item,stage,level);
+  const links=task.links.length;
+  const board=piecesFromFen(item.fen);
+  const attackers=new Set(task.links.map(link=>link.from));
+  const targets=task.targets.length;
+  if(stage===1&&(links===0||links>count))continue;
+  if(stage===4&&(links===0||attackers.size>count||links>load))continue;
+  if(stage===2&&(targets===0||targets>count||targets+links>load))continue;
+  const camps=new Set((stage===2?task.targets:[...attackers]).map(square=>board[square]===board[square].toUpperCase())).size;
+  const distance=stage===1&&level>=7?Math.max(0,...task.links.map(({from,to})=>Math.max(Math.abs(from.charCodeAt(0)-to.charCodeAt(0)),Math.abs(+from[1]-+to[1])))):0;
+  let priority;
+  if(stage===1)priority=links===count&&(level<7||distance>=4);
+  else if(stage===4)priority=attackers.size===count&&(bothCamps(stage,level)?camps===2:links===load);
+  else priority=targets===count&&(bothCamps(stage,level)?camps===2:level===1||targets+links>=load-1);
+  (priority?preferred:others).push(item);
  }
- if(stage===1&&level===2){
-  const easier=ranked.filter(row=>row.load<=4);
-  if(easier.length>=limit)return easier.slice(0,48).map(row=>row.item);
- }
- if(stage===2&&level<=2){
-  const easy=ranked.filter(row=>row.targets<=level+1&&row.load<=level+4);
-  return easy.map(row=>row.item);
- }
- const width=Math.min(48,ranked.length);
- const offset=Math.round((ranked.length-width)*(level-1)/(maxLevel-1));
- return ranked.slice(offset,offset+width).map(row=>row.item);
+ return [...preferred,...others];
 }
 const personalKingCache=new WeakMap();
 function kingPosition(item,Chess){
@@ -1008,7 +1039,7 @@ async function personalKingPositions(player,level,limit,active){
  if(!active())return [];
  const ranked=player.bank.map(item=>({item,seen:player.seen[item.fen]??0,random:Math.random()}))
   .sort((a,b)=>a.seen-b.seen||a.random-b.random);
- const eligible=[],layouts=new Set(),maxChecks=Math.min(10,2+level);
+ const eligible=[],layouts=new Set(),maxChecks=kingChecksLimit(level);
  for(const [index,{item}] of ranked.entries()){
   if(index&&index%12===0){
    await new Promise(resolve=>setTimeout(resolve,0));
@@ -1023,9 +1054,12 @@ async function personalKingPositions(player,level,limit,active){
  }
  return eligible;
 }
+function firstKingSide(item,index){
+ return (item.fen.split(' ')[1]==='b')!==(index%2===0);
+}
 function kingSeries(player,level,size,personal){
  const recent=weakAxes(player);
- const maxChecks=Math.min(10,2+level);
+ const maxChecks=kingChecksLimit(level);
  const score=item=>{
   const board=piecesFromFen(item.fen.split(' ')[0]);
   return Math.max(0,...[...item.moves,...item.ownChecks].map(m=>{
@@ -1042,13 +1076,19 @@ function kingSeries(player,level,size,personal){
  };
  const chosen=select(personal,size);
  const layouts=new Set(chosen.map(({item})=>item.fen.split(' ')[0]));
- const reserve=kingBank.filter(item=>item.moves.length+item.ownChecks.length<=maxChecks&&!layouts.has(item.fen.split(' ')[0]));
- const hasCheck=({item})=>item.moves.length+item.ownChecks.length>0;
- if(personal.length&&chosen.length===size&&!chosen.some(hasCheck)){
-  const alternative=select(personal.filter(item=>item.moves.length+item.ownChecks.length>0),1)[0]??select(reserve.filter(item=>item.moves.length+item.ownChecks.length>0),1)[0];
-  if(alternative)chosen[chosen.length-1]=alternative;
+ const reserve=[...new Map(kingBank.filter(item=>item.moves.length+item.ownChecks.length<=maxChecks&&!layouts.has(item.fen.split(' ')[0]))
+  .map(item=>[item.fen.split(' ')[0],item])).values()];
+ const selected=[...chosen,...select(reserve,size-chosen.length)].sort((a,b)=>a.random-b.random).map(({item})=>item);
+ const hasCheck=item=>item.moves.length+item.ownChecks.length>0;
+ if(selected.length&&!selected.some(hasCheck)){
+  const alternative=select([...personal,...reserve].filter(hasCheck),1)[0]?.item;
+  if(alternative)selected[selected.length-1]=alternative;
  }
- return [...chosen,...select(reserve,size-chosen.length)].sort((a,b)=>a.random-b.random).map(({item})=>item);
+ if(level===1&&!selected.some((item,index)=>(firstKingSide(item,index)?item.ownChecks:item.moves).length)){
+  const index=selected.findIndex(hasCheck);
+  if(index>=0&&(index^1)<selected.length)[selected[index],selected[index^1]]=[selected[index^1],selected[index]];
+ }
+ return selected;
 }
 function start(nextMode, challenge=null, selectedExposure=Number(get('duration').value)) {
  const request=++seriesRequest;
@@ -1069,7 +1109,7 @@ function start(nextMode, challenge=null, selectedExposure=Number(get('duration')
   duration.replaceChildren(...exposureSteps.map(ms=>new Option(durationName(ms),String(ms))));
   duration.value=String(chosen);
  }
- seriesExposure=mode==='train'?levelTiming[sessionLevel-1]:mode==='vision'?freeExposure(sessionLevel):chosen;
+ seriesExposure=mode==='test'?chosen:challenge?.ms??exerciseExposure(stage,sessionLevel);
  get('duration-label').hidden=duration.hidden=mode!=='test';
  get('free-conditions').hidden=mode!=='vision';
  if(mode==='vision')get('free-conditions').textContent=freeConditions(stage,sessionLevel);
@@ -1098,7 +1138,7 @@ function start(nextMode, challenge=null, selectedExposure=Number(get('duration')
  let bank=(saved.useBank&&saved.bank.length?saved.bank:defaultBank).filter(suitable);
  if(!bank.length)bank=defaultPool.slice();
  const standard=mode==='train'&&!challenge;
- const seriesLimit=standard?pathSeriesLength(stage,path.level):limit;
+ const seriesLimit=pathSeriesLength(stage,sessionLevel);
  if(mode==='vision'||mode==='train'&&(!path.complete||challenge)){
   const candidates=levelBank(bank,stage,sessionLevel);
   bank=candidates.length>=seriesLimit?candidates:levelBank([...bank,...defaultPool],stage,sessionLevel);
@@ -1112,8 +1152,9 @@ function start(nextMode, challenge=null, selectedExposure=Number(get('duration')
   queue=run>=2?[]:reserved.filter((_,i)=>i%8===lane);
  } else {
   const random = new Map(bank.map(item => [item, Math.random()]));
+  const levelOrder = new Map(bank.map((item,index)=>[item,Math.floor(index/(seriesLimit*2))]));
   queue = bank.sort((a,b) => (saved.seen[a.fen] ?? 0)-(saved.seen[b.fen] ?? 0) ||
-   random.get(a)-random.get(b) || a.fen.localeCompare(b.fen));
+   levelOrder.get(a)-levelOrder.get(b) || random.get(a)-random.get(b));
   const ranked=priorities(saved.diagnostic?.annotated ? saved.diagnostic : null).slice(0,2).map(([key])=>key);
   const totals=weakAxes(saved);
   const score=item=>{
@@ -1137,7 +1178,9 @@ function start(nextMode, challenge=null, selectedExposure=Number(get('duration')
   const index=queue.findIndex(item=>{
    const board=piecesFromFen(item.fen);
    const king=Object.keys(board).find(square=>board[square]===(item.white?'K':'k'));
-   return king&&Object.keys(board).some(from=>controls(board,from,king));
+   if(!king)return false;
+   const checks=Object.entries(board).filter(([from,piece])=>!sameCamp(piece,board[king])&&controls(board,from,king)).length;
+   return checks>0&&checks<=exerciseLevels[1][sessionLevel-1][1];
   });
   if(index>=0){
    const item=queue[index];
@@ -1157,7 +1200,7 @@ function start(nextMode, challenge=null, selectedExposure=Number(get('duration')
    .sort((a,b)=>a.order-b.order).map(entry=>entry.item);
  }
  if(mode==='train'&&(!path.complete||challenge)&&queue.length<6) {
-  const backup=defaultPool.filter(item=>!queue.some(existing=>existing.fen===item.fen));
+  const backup=levelBank(defaultPool,stage,sessionLevel).filter(item=>!queue.some(existing=>existing.fen===item.fen));
   queue.push(...backup.slice(0,6-queue.length));
  }
  if(mode!=='test'&&queue.length&&!queue.some(item=>isEmptyExercise(item,stage))){
@@ -1169,7 +1212,7 @@ function start(nextMode, challenge=null, selectedExposure=Number(get('duration')
  if(standard&&queue.length>=6&&!path.complete){
   const known=new Set([...(saved.probes??[]),...Object.keys(saved.seen),...saved.bank.map(p=>p.fen)]);
   const games=new Set(defaultBank.map(p=>p.gameGroup));
-  const candidates=reserveBank.filter(p=>!known.has(p.fen)&&!games.has(p.gameGroup)).filter(p=>{
+  const candidates=levelBank(reserveBank.filter(p=>!known.has(p.fen)&&!games.has(p.gameGroup)),stage,sessionLevel).filter(p=>{
    const t=relationTask(p,stage),load=t.links.length+([2,5].includes(stage)?t.targets.length:0);
    return load>0&&load<=(stage===2?5:3);
   });
@@ -1182,6 +1225,14 @@ function start(nextMode, challenge=null, selectedExposure=Number(get('duration')
 }
 
 const emptyExercisePools=new Map();
+const quietPositions=[
+ '7k/1p6/8/8/8/8/4P3/K7',
+ '6k1/5p2/8/8/8/8/2P5/1K6',
+ '1k6/4p3/8/8/8/8/3P4/6K1',
+ 'k7/2p5/8/8/8/8/5P2/7K',
+ '7k/8/5p2/8/8/2P5/8/K7',
+ '6k1/8/2p5/8/8/5P2/8/1K6'
+].map((fen,index)=>({fen,white:index%2===0,turn:index%2===0?'b':'w'}));
 function emptyExercisePool(level){
  const key=level+'-'+bothCamps(level);if(emptyExercisePools.has(key))return emptyExercisePools.get(key);
  const pool=positions.flatMap(item=>{
@@ -1200,6 +1251,7 @@ function emptyExercisePool(level){
    return (level===5&&!task.king)||task.targets.length?[]:[view];
   });
  });
+ if(bothCamps(level))pool.push(...quietPositions.filter(item=>isEmptyExercise(item,level)));
  emptyExercisePools.set(key,pool);
  return pool;
 }
@@ -1308,9 +1360,9 @@ function crossingTask(item,board){
  }
  return {from,king,targets,links:[],allLinks:guides};
 }
-function bothCamps(exercise){return mode!=='test'&&((exercise===4&&sessionLevel>=4)||(exercise===2&&sessionLevel>=5));}
+function bothCamps(exercise,level=sessionLevel){return mode!=='test'&&((exercise===4&&level>=6)||(exercise===2&&level>=7));}
 function sameCamp(a,b){return Boolean(a&&b)&&(a===a.toUpperCase())===(b===b.toUpperCase());}
-function relationTask(item,level) {
+function relationTask(item,level,skillLevel=sessionLevel) {
  const board=piecesFromFen(item.fen);
  const own=piece=>(piece===piece.toUpperCase())===item.white;
  const pieces=Object.entries(board);
@@ -1318,8 +1370,8 @@ function relationTask(item,level) {
   if(!crossingCache.has(item))crossingCache.set(item,crossingTask(item,board));
   return crossingCache.get(item);
  }
- const focus=item.focus??item.link[1];
- const targets=pieces.filter(([square,piece])=>(bothCamps(level)||own(piece))&&(piece.toLowerCase()!=='k'||level===2||level===4||(level===1&&square===focus)));
+ const focus=item.focus??item.link?.[1];
+ const targets=pieces.filter(([square,piece])=>(bothCamps(level,skillLevel)||own(piece))&&(piece.toLowerCase()!=='k'||level===2||level===4||(level===1&&square===focus)));
  const links=targets.flatMap(([to])=>pieces.filter(([from])=>controls(board,from,to))
   .map(([from,piece])=>({from,to,defence:sameCamp(piece,board[to])})).filter(link=>board[to].toLowerCase()!=='k'||!link.defence));
  const attacked=targets.map(([sq])=>sq).filter(sq=>links.some(link=>link.to===sq&&!link.defence));
@@ -1329,7 +1381,8 @@ function relationTask(item,level) {
   return {focus:null,targets:[],links:candidates,allLinks:links};
  }
  const demanded=level===1?links.filter(l=>l.to===focus):level===2?links.filter(l=>attacked.includes(l.to)&&board[l.to].toLowerCase()!=='k'):[];
- return {focus,targets:attacked,links:[...demanded,...batteryLinks(board,demanded)],allLinks:links};
+ const batteries=level===1&&skillLevel===1&&mode!=='test'?[]:batteryLinks(board,demanded);
+ return {focus,targets:attacked,links:[...demanded,...batteries],allLinks:links};
 }
 
 function evaluateSet(expected, guessed) {
@@ -1556,7 +1609,7 @@ function render() {
  exercise.className='status-exercise';
  exercise.textContent=flashChallenge?'Défi flash · '+exerciseNames[stage]:exerciseNames[stage];
  exercise.title=exerciseNames[stage];
- status.replaceChildren(exercise,' · ',seriesExposure?durationName(seriesExposure):'Visible');
+ status.replaceChildren(exercise,' · ',seriesExposure?exposureLabel(stage,sessionLevel,seriesExposure):'Visible');
  drawPathMap();
  if(current){
   status.append(' · '+Math.min(queue.length,Math.max(1,results.length+(phase==='review'?0:1)))+'/'+queue.length);
@@ -1564,7 +1617,7 @@ function render() {
  }
  get('question').textContent=!current ? (results.length?'Série terminée':'Les deux tests de cette durée sont terminés.') :
   stage===4?'Marque les attaquants '+campName(!current.white)+'s et leurs cibles.':
-  stage===1?(piecesFromFen(current.fen)[task.focus]?.toLowerCase()==='k'?'Qui met le roi '+campName(current.white)+' en échec ?':'Qui attaque ou défend la pièce '+(current.white?'blanche':'noire')+' en '+task.focus+', directement ou en batterie ?'):
+  stage===1?(piecesFromFen(current.fen)[task.focus]?.toLowerCase()==='k'?'Qui met le roi '+campName(current.white)+' en échec ?':'Qui attaque ou défend la pièce '+(current.white?'blanche':'noire')+' en '+task.focus+(sessionLevel===1?' ?':', directement ou en batterie ?')):
   stage===5?'Quelles cases vides relient '+({r:'la tour',b:'le fou',q:'la dame'}[piecesFromFen(current.fen)[task.from]?.toLowerCase()]||'la pièce')+' '+task.from+' au roi '+task.king+' sur les lignes de cette pièce ?':
   ('Marque les pièces et pions '+campName(current.white)+'s attaqués.');
   if(current&&bothCamps(stage)){
@@ -1601,7 +1654,7 @@ function render() {
  function addResult(label,value,status,goal,falsePick=false){
   const row=document.createElement('div');
   const amount=document.createElement('strong');
-  amount.className=falsePick&&value>0?'feedback-false':status?'feedback-good':'feedback-bad';
+  amount.className=status===null?'':falsePick&&value>0?'feedback-false':status?'feedback-good':'feedback-bad';
   if(value instanceof Node)amount.append(value);else amount.textContent=value;
   row.append(label+' : ',amount);
   if(goal){
@@ -1669,8 +1722,11 @@ function render() {
   }
  }
  if(phase==='done'&&!seriesExposure&&results.length){
-  const times=results.filter(row=>row.ok).map(row=>row.ms).sort((a,b)=>a-b);
-  if(times.length)addResult('Temps médian · positions réussies',responseDuration((times[Math.floor((times.length-1)/2)]+times[Math.floor(times.length/2)])/2),true);
+  for(const [ok,label] of [[true,'Réussies'],[false,'Ratées']]){
+   const rows=results.filter(row=>row.ok===ok);
+   const time=medianResponse(rows);
+   addResult('Temps médian · '+label+' ('+rows.length+')',time===null?'—':responseDuration(time),null);
+  }
  }
  drawBoard();
  drawStats();
@@ -1775,8 +1831,8 @@ function recordResult(restarted=false){
  let newReward=null;
  if(finished||restarted){
   const beforeLevel=finished&&mode==='train'&&!flashChallenge?completedLevel():0;
-  const beforeRank=finished&&mode==='vision'?earnedRewardRank(sessionLevel,seriesExposure,stage):0;
-  const accurate=results.filter(item=>item.ok).map(item=>item.ms).sort((a,b)=>a-b);
+  const beforeRank=finished&&mode==='vision'?earnedRewardRank(sessionLevel,stage):0;
+  const accurate=results.filter(item=>item.ok);
   const n=accurate.length;
   const axes={};
   for(const row of results.flatMap(item=>item.axes))for(const [axis,value] of Object.entries(row.values)){
@@ -1788,8 +1844,8 @@ function recordResult(restarted=false){
 
   const flashObjectives=flashChallenge?stageObjectives(n,results.length,found,expected,falseCount):null;
   if(flashObjectives)pathResult={objectives:flashObjectives,passed:flashObjectives.every(row=>row.met)};
-  saved.visits.push({device:inputDevices.size===1?[...inputDevices][0]:inputDevices.size?'mixed':'unknown',probe:results.find(r=>r.probe)?.ok,scoreVersion:2,flashPassed:flashObjectives?pathResult.passed:undefined,mode,stage,elapsedMs:sum('ms'),level:sessionLevel,exposure:seriesExposure,galonRule:mode==='vision'?2:undefined,timedGalon:mode==='vision'&&!seriesExposure||undefined,axes,found,expected,falseCount,emptyResponses:emptyResponses(results),correct:n,total:results.length,date:new Date().toISOString(),
-   ms:n?(accurate[Math.floor((n-1)/2)]+accurate[Math.floor(n/2)])/2:null});
+  saved.visits.push({device:inputDevices.size===1?[...inputDevices][0]:inputDevices.size?'mixed':'unknown',probe:results.find(r=>r.probe)?.ok,scoreVersion:2,flashPassed:flashObjectives?pathResult.passed:undefined,mode,stage,elapsedMs:sum('ms'),level:sessionLevel,exposure:seriesExposure,galonRule:mode==='vision'?3:undefined,timedGalon:mode==='vision'&&!seriesExposure||undefined,axes,found,expected,falseCount,emptyResponses:emptyResponses(results),correct:n,total:results.length,date:new Date().toISOString(),
+   ms:medianResponse(accurate)});
   if(mode==='train'&&!flashChallenge){
    const visit=saved.visits.at(-1);
    const path=pathState(saved);
@@ -1847,9 +1903,9 @@ function assessmentPriority(reports) {
  const [piece,direction,distance]=weakest.pattern.split('~');
  return scoreShare(weakest.total-weakest.missed,weakest.total)+' · '+piece+' · '+direction.toLowerCase()+' · '+distance;
 }
-function removeHistory(kind,archive,report,level,exposure){
+function removeHistory(kind,archive,report,level){
  const list=archive?archive.visits:saved.visits;
- const matches=v=>v.mode==='vision'&&v.stage===report&&(level===undefined||((v.level??1)===level&&v.exposure===exposure));
+ const matches=v=>v.mode==='vision'&&v.stage===report&&(level===undefined||(v.level??1)===level);
  if(kind==='cycle'&&(!archive||!saved.archives.includes(archive))||kind==='free'&&!list.some(matches))return;
  const label=kind==='cycle'?'ce cycle archivé et ses séances':kind==='all'?'toutes les séances de ce profil, y compris les séances archivées':'l’historique de jeu libre pour « '+exerciseNames[report]+' »'+(level===undefined?'':' au niveau '+level)+' dans ce cycle';
  if(!window.confirm('Supprimer définitivement '+label+' ?'))return;
@@ -1861,7 +1917,7 @@ function removeHistory(kind,archive,report,level,exposure){
    if(!matches(v))return true;
    const rank=medalRank(v);
    if(rank){
-    const key=[v.level??1,v.exposure,v.stage].join('|');
+    const key=rewardKey(v.stage,v.level??1,v.exposure,v.galonRule!==3);
     const rewards=saved.retainedRewards??={};
     const previous=rewards[key]??{rank:0,record:null};
     const time=rank===3&&v.elapsedMs>0?v.elapsedMs:null;
@@ -1978,7 +2034,7 @@ function drawPathScores(root,runs){
  section.append(wrap);root.append(section);
 }
 function drawFreeScores(visits){
- const level=Math.min(freeStatsLevel,freeAvailableLevel()),exposure=freeExposure(level),root=get('free-scores');
+ const level=Math.min(freeStatsLevel,freeAvailableLevel()),root=get('free-scores');
  levelOptions(get('free-stats-level'),freeAvailableLevel(),level);
  const {wrap,body}=statsTable(['Épreuve','Dernière série','Dernières séries','Prochain galon']);
  const table=body.closest('table');
@@ -1988,32 +2044,36 @@ function drawFreeScores(visits){
  for(const cell of table.tHead.rows[0].cells)cell.setAttribute('role','columnheader');
  const archived=(saved.archives??[]).flatMap(cycle=>cycle.visits??[]);
  for(const stage of pathOrder){
-  const key=[level,exposure,stage].join('|');
-  const matches=v=>isStatsSession(v,'vision')&&v.stage===stage&&(v.level??1)===level&&v.exposure===exposure&&v.total===freeSeriesLength(stage);
+  const exposure=exerciseExposure(stage,level);
+  const matches=v=>isStatsSession(v,'vision')&&freeVisitMatches(v,stage,level);
   const list=visits.filter(matches),last=list.at(-1);
   const tr=body.insertRow();tr.className='stats-free-row';tr.setAttribute('role','row');
   const label=statsElement('th',exerciseNames[stage]);label.scope='row';label.setAttribute('role','rowheader');
-  if(!exposure)label.append(statsElement('small','Pièces visibles'));
+  label.append(statsElement('small',exposureLabel(stage,level,exposure)));
   if(list.length){
    const remove=statsElement('button','×','history-x');
    remove.type='button';remove.setAttribute('aria-label','Supprimer l’historique de '+exerciseNames[stage]+' au niveau '+level);
-   remove.onclick=()=>removeHistory('free',null,stage,level,exposure);
+   remove.onclick=()=>removeHistory('free',null,stage,level);
    label.append(remove);
   }
   tr.append(label);
   const score=tr.insertCell();score.setAttribute('role','cell');score.dataset.mobileLabel='Dernière série';
   score.append(statsElement('strong',last?last.correct+'/'+last.total:'—'));
-  if(exposure)score.append(statsElement('small',durationName(exposure)+' d’exposition'));
+  if(last?.exposure)score.append(statsElement('small',last.galonRule===3?exposureLabel(stage,level,last.exposure):durationName(last.exposure)));
   else if(Number.isFinite(last?.elapsedMs))score.append(statsElement('small',responseDuration(last.elapsedMs)+' sur la série'));
+  if(last&&last.galonRule!==3)score.append(statsElement('small','Anciennes règles'));
   const history=tr.insertCell(),series=statsElement('div',undefined,'stats-series');
   history.setAttribute('role','cell');history.dataset.mobileLabel='Dernières séries';
   for(const visit of list.slice(-3)){
    const point=statsElement('span'),track=statsElement('i'),fill=statsElement('span');
    track.setAttribute('aria-hidden','true');fill.style.height=100*visit.correct/visit.total+'%';track.append(fill);
-   point.append(track,statsElement('small',visit.correct+'/'+visit.total));series.append(point);
+   point.append(track,statsElement('small',visit.correct+'/'+visit.total));
+   if(visit.galonRule!==3)point.title='Anciennes règles';
+   series.append(point);
   }
   if(list.length)history.append(series);else history.textContent='—';
-  const rank=Math.max(saved.retainedRewards?.[key]?.rank??0,...[...archived.filter(matches),...list].map(medalRank)),goal=tr.insertCell();
+  const {rank}=rewardProgress(stage,level,[...archived,...list]);
+  const goal=tr.insertCell();
   goal.setAttribute('role','cell');goal.dataset.mobileLabel='Prochain galon';
   if(rank>=3)goal.append(statsElement('strong','3 galons acquis'));
   else{
@@ -2319,7 +2379,7 @@ get('sync-profile').onclick=async event=>{
   else await loadAccountProfile(syncUser);
  }finally{button.disabled=false;}
 };
-if(!rewardDemo)void syncClient().then(client=>{
+if(!rewardDemo&&!levelDemo)void syncClient().then(client=>{
  client.auth.onAuthStateChange((event,session)=>{
   if(event==='PASSWORD_RECOVERY')recoveringPassword=true;
   if(!session)recoveringPassword=false;
@@ -2394,19 +2454,30 @@ get('replace-pgn').addEventListener('change',async event=>{
   if(player===saved)status.textContent='Remplacement impossible. '+error.message;
  }finally{input.disabled=addInput.disabled=false;}
 });
-function freeSeriesLength(stage){return stage===6?pathSeriesLength(stage,1):limit;}
+function freeSeriesLength(stage,legacy=false){
+ return legacy&&stage===2?limit:pathSeriesLength(stage,1);
+}
+function freeVisitMatches(visit,stage,level){
+ const legacy=visit.galonRule!==3;
+ return visit.mode==='vision'&&visit.stage===stage&&(visit.level??1)===level&&visit.total===freeSeriesLength(stage,legacy)
+  &&(legacy||visit.exposure===exerciseExposure(stage,level));
+}
+function rewardKey(stage,level,exposure,legacy){
+ const key=[level,exposure,stage].join('|');
+ return legacy?key:'3|'+key;
+}
 function rewardRules(level){
  const note=document.createElement('p');
  note.className='reward-rules';
  const score=stage=>{
-  const {correct,total}=freeGalonGoal(stage,level,1,freeExposure(level));
+  const {correct,total}=freeGalonGoal(stage,level,1,exerciseExposure(stage,level));
   return correct+'/'+total;
  };
  note.textContent='1ᵉʳ galon · Cases d’échec '+score(6)+' · Attaque/Défense et Relier '+score(1)+' · Balayer '+score(2);
  return note;
 }
-function freeGalonGoal(stage,level,rank,exposure){
- const total=freeSeriesLength(stage),pathTotal=pathSeriesLength(stage,level);
+function freeGalonGoal(stage,level,rank,exposure,legacy=false){
+ const total=freeSeriesLength(stage,legacy),pathTotal=pathSeriesLength(stage,level,legacy);
  const path=pathStageThresholds(stage,level,pathTotal);
  const minimum=Math.ceil(path.correct*total/pathTotal);
  const correct=rank===3?total:rank===2?Math.max(minimum,stage===6?5:Math.ceil(.85*total)):minimum;
@@ -2423,24 +2494,43 @@ function freeGalonConditions({correct,total,foundRate,falseMax,maxMs}){
  return conditions;
 }
 function medalRank(v){
- if(v.mode!=='vision'||v.total!==freeSeriesLength(v.stage))return 0;
- if(v.galonRule!==2){
+ const legacy=v.galonRule!==3;
+ if(v.mode!=='vision'||v.total!==freeSeriesLength(v.stage,legacy))return 0;
+ if(v.galonRule!==2&&legacy){
   const timeMet=!v.timedGalon||Number.isFinite(v.elapsedMs)&&v.elapsedMs<=v.total*5000;
   if(v.correct===v.total&&!v.falseCount&&timeMet)return 3;
   if(v.correct>=(v.stage===6?5:Math.ceil(.85*v.total)))return 2;
   return v.correct>=Math.ceil(.65*v.total)?1:0;
  }
  for(const rank of [3,2,1]){
-  const goal=freeGalonGoal(v.stage,v.level??1,rank,v.exposure);
+  const goal=freeGalonGoal(v.stage,v.level??1,rank,v.exposure,legacy);
   if(v.correct>=goal.correct&&v.found>=Math.ceil(v.expected*goal.foundRate)&&v.falseCount<=goal.falseMax&&
    (!goal.maxMs||Number.isFinite(v.elapsedMs)&&v.elapsedMs<=goal.maxMs))return rank;
  }
  return 0;
 }
-function earnedRewardRank(level,exposure,stage){
- const retained=saved.retainedRewards?.[[level,exposure,stage].join('|')]?.rank??0;
+function rewardProgress(stage,level,visits){
+ const legacyKey=rewardKey(stage,level,legacyLevelTiming[level-1],true);
+ const currentKey=rewardKey(stage,level,exerciseExposure(stage,level),false);
+ const old=saved.retainedRewards?.[legacyKey],current=saved.retainedRewards?.[currentKey];
+ const progress={rank:Math.max(old?.rank??0,current?.rank??0),record:current?.record??Infinity,
+  legacyRecord:old?.record??Infinity,last:null};
+ for(const visit of visits){
+  if(!freeVisitMatches(visit,stage,level))continue;
+  const rank=medalRank(visit);
+  progress.rank=Math.max(progress.rank,rank);
+  const legacy=visit.galonRule!==3;
+  if(!legacy)progress.last=visit;
+  if(rank===3&&!visit.exposure&&Number.isFinite(visit.elapsedMs)&&visit.elapsedMs>0){
+   const key=legacy?'legacyRecord':'record';
+   progress[key]=Math.min(progress[key],visit.elapsedMs);
+  }
+ }
+ return progress;
+}
+function earnedRewardRank(level,stage){
  const visits=[...(saved.archives??[]).flatMap(c=>c.visits??[]),...saved.visits];
- return visits.reduce((best,v)=>v.mode==='vision'&&(v.level??1)===level&&v.exposure===exposure&&v.stage===stage?Math.max(best,medalRank(v)):best,retained);
+ return rewardProgress(stage,level,visits).rank;
 }
 function launchReward(run){
  get('rewards').close();run();get('action').focus();
@@ -2618,37 +2708,36 @@ function drawRewards(){
  const body=table.createTBody(),visits=[...(saved.archives??[]).flatMap(c=>c.visits??[]),...saved.visits];
  const compactSeconds=ms=>Math.min(999,Math.ceil(ms/1000))+'s';
  for(let level=1;level<=available;level++){
- const ms=freeExposure(level);
  const row=body.insertRow(),timing=document.createElement('th');
  row.dataset.rewardLevel=String(level);row.dataset.selected=String(level===rewardLevel);
  timing.scope='row';timing.className='reward-row-label';timing.textContent='Niveau '+level;
- const duration=document.createElement('small');duration.textContent=ms?durationName(ms):'Visible';timing.append(duration);row.append(timing);
+ row.append(timing);
  for(const st of pathOrder){
-   const candidates=visits.filter(v=>v.mode==='vision'&&(v.level??1)===level&&v.exposure===ms&&v.stage===st&&v.total===freeSeriesLength(st));
-   const retained=saved.retainedRewards?.[[level,ms,st].join('|')];
-   const rank=Math.max(retained?.rank??0,...candidates.map(medalRank));
+   const ms=exerciseExposure(st,level);
+   const progress=rewardProgress(st,level,visits),rank=progress.rank;
    const next=rank<3?freeGalonGoal(st,level,rank+1,ms):null;
    let time='',timeLabel='';
    if(next?.maxMs){
-    const elapsed=candidates.at(-1)?.elapsedMs;
+    const elapsed=progress.last?.elapsedMs;
     const lastTime=Number.isFinite(elapsed)&&elapsed>=0?compactSeconds(elapsed):'';
     const target=compactSeconds(next.maxMs);
     time=(lastTime||'—')+'/'+target;
     timeLabel=(lastTime?'Dernière série : '+lastTime+' · ':'')+'Objectif du prochain galon : '+target;
-   }else if(!ms&&rank===3){
-    const wins=candidates.filter(v=>medalRank(v)===3&&Number.isFinite(v.elapsedMs)&&v.elapsedMs>0);
-    const best=Math.min(retained?.record??Infinity,...wins.map(v=>v.elapsedMs));
+   }else if(rank===3){
+    const current=Number.isFinite(progress.record);
+    const best=current?progress.record:progress.legacyRecord;
     if(Number.isFinite(best)){
      time=compactSeconds(best);
-     timeLabel='Meilleur temps : '+time;
+     timeLabel='Meilleur temps'+(current?'':' (anciennes règles)')+' : '+time;
     }
    }
    const b=document.createElement('button');b.type='button';b.className='reward-cell rank-'+rank;
    b.append(heraldry(st,level,rank));
    if(time){const detail=document.createElement('small');detail.textContent=time;b.append(detail);}
-   const label=exerciseNames[st]+', niveau '+level+', '+duration.textContent+', '+(['sans médaille','bronze','argent','or'][rank]);
+   const label=exerciseNames[st]+', niveau '+level+', '+exposureLabel(st,level,ms)+', '+(['sans médaille','bronze','argent','or'][rank]);
    b.setAttribute('aria-label',timeLabel?label+' · '+timeLabel:label);
-   if(next)b.title=[timeLabel,...freeGalonConditions(next)].filter(Boolean).join(' · ');
+   if(next)b.title=[exposureLabel(st,level,ms),timeLabel,...freeGalonConditions(next)].filter(Boolean).join(' · ');
+   else b.title=[exposureLabel(st,level,ms),timeLabel].filter(Boolean).join(' · ');
    b.disabled=rewardDemo;b.onclick=()=>launchReward(()=>{freeLevel=freeStatsLevel=level;get('exercise').value=String(st);start('vision');});
    row.insertCell().append(b);
  }
@@ -2749,10 +2838,12 @@ kingBank.push(
 let kingTimer;
 function stopKingExposure(exit=true){clearTimeout(kingTimer);get('board').classList.remove('king-mask');if(exit)get('board').classList.remove('king-board');}
 const kingExercise=(()=>{const el=get;
-let review=false,awaitingStart=false,drag=null;
+let review=false,awaitingStart=false,observing=false,drag=null;
 let picks=new Set(),royal=new Set();
 let pairs;
-const together=()=>sessionLevel>=3;
+const together=()=>kingReading(sessionLevel)==='together';
+const single=()=>kingReading(sessionLevel)==='single';
+const lastKing=()=>single()||together()||opponentKing;
 function selectKing(side){
  opponentKing=side;king=Object.keys(board).find(s=>board[s]===((current.fen.split(' ')[1]==='b')!==side?'K':'k'));
  ({picks,royal}=pairs[Number(side)]);
@@ -2766,12 +2857,16 @@ function setup(){
  const [layout,side]=current.fen.split(' '),white=side==='b';
  board=piecesFromFen(layout);king=Object.keys(board).find(s=>board[s]===((white!==opponentKing)?'K':'k'));
  order=[...(white?'87654321':'12345678')].flatMap(r=>[...(white?'abcdefgh':'hgfedcba')].map(f=>f+r));
- el('status').textContent='Cases d’échec · '+(results.length+1)+'/'+queue.length+' · Trait aux '+(side==='w'?'blancs':'noirs')+(current.personal?' · Mes parties':'');
+ el('status').textContent='Cases d’échec · '+(seriesExposure?exposureLabel(6,sessionLevel,seriesExposure)+' · ':'')+(results.length+1)+'/'+queue.length+' · Trait aux '+(side==='w'?'blancs':'noirs')+(current.personal?' · Mes parties':'');
 
  el('board').replaceChildren();
  for(const [i,sq] of order.entries()){
   const b=document.createElement('button'),p=board[sq];b.dataset.square=sq;b.type='button';b.className='sq'+((i+Math.floor(i/8))%2?' dark':'');b.setAttribute('aria-label',sq);
-  if(p&&!awaitingStart){const glyph=document.createTextNode(pieces[p]);b.append(glyph);pieceImage(p).then(src=>{if(src){const img=new Image();img.className='piece';img.alt='';img.draggable=false;img.src=src;glyph.replaceWith(img);}});}
+  if(p&&!awaitingStart){
+   const glyph=document.createElement('span');glyph.className='piece';glyph.setAttribute('aria-hidden','true');glyph.textContent=pieces[p];
+   b.append(glyph);
+   pieceImage(p).then(src=>{if(src){const img=new Image();img.className='piece';img.alt='';img.draggable=false;img.src=src;glyph.replaceWith(img);}});
+  }
   const c=document.createElement('span');c.className='coord';c.textContent=sq;b.append(c);el('board').append(b);
  }
  paint();
@@ -2909,9 +3004,12 @@ function paint(){
   }
  }
  const a=el('action'),choices=phase==='king'?royal:picks;
- a.textContent=review?(!opponentKing?'Lire le roi '+campName(board[king]!=='K'):results.length+1===queue.length?'Voir le bilan':'Position suivante'):(together()?pairs.some(p=>(phase==='king'?p.royal:p.picks).size):choices.size)?'Valider':'Aucun échec';
- if(together()&&review)a.textContent=results.length+1===queue.length?'Voir le bilan':'Position suivante';
+ const marked=together()?pairs.some(p=>(phase==='king'?p.royal:p.picks).size):choices.size;
+ a.textContent=marked?'Valider':'Aucun échec';
+ if(review)a.textContent=lastKing()?(results.length+1===queue.length?'Voir le bilan':'Position suivante'):'Lire le roi '+campName(board[king]!=='K');
+ if(observing)a.textContent='Observe';
  if(awaitingStart)a.textContent='Commencer';
+ a.disabled=observing;
 }
 const grid=el('board');
 function hit(e){
@@ -2921,7 +3019,7 @@ function hit(e){
  const cell=(offset,size)=>Math.max(0,Math.min(7,Math.floor(8*offset/size)));
  return order[8*cell(e.clientY-rect.top,rect.height)+cell(e.clientX-rect.left,rect.width)];
 }
-grid.onpointerdown=e=>{if(stage!==6||!current||awaitingStart||review||drag||e.button!==0)return;inputDevices.add(e.pointerType||'unknown');const from=hit(e);if(!from||!board[from])return;
+grid.onpointerdown=e=>{if(stage!==6||!current||awaitingStart||observing||review||drag||e.button!==0)return;inputDevices.add(e.pointerType||'unknown');const from=hit(e);if(!from||!board[from])return;
  if(together()){const whitePlayer=current.fen.split(' ')[1]==='b',whitePiece=board[from]===board[from].toUpperCase();selectKing(phase==='king'?whitePlayer!==whitePiece:whitePlayer===whitePiece);}
  e.preventDefault();drag={id:e.pointerId,from,over:from};grid.setPointerCapture(e.pointerId);};
 grid.onpointermove=e=>{if(drag?.id===e.pointerId){const over=hit(e);if(over!==drag.over){drag.over=over;paint();}}};
@@ -2950,12 +3048,13 @@ function finishPosition(){
  review=true;phase='pieces';
  const verdict=faults?'Lecture manquée · '+faults+' faute'+(faults>1?'s':''):checks.size?'Lecture exacte':'Exact · Aucun échec';
  message=checks.size||faults?[verdict,royalResult,compare('Échecs',picks,checks)].join('\n'):verdict;
- if(!seriesExposure&&!together()&&opponentKing)message+='\nTemps de réponse : '+responseDuration(totals.ms);
+ if(!seriesExposure&&!together()&&lastKing())message+='\nTemps de réponse : '+responseDuration(totals.ms);
 }
 function act(){
+ if(observing)return;
  if(awaitingStart){awaitingStart=false;resetRead();return;}
  if(review){
-  if(opponentKing||together()){
+  if(lastKing()){
    totals.ok=totals.found===totals.expected&&!totals.falseCount;
    results.push(totals);recordResult();stopKingExposure();next();return;
   }
@@ -2984,13 +3083,23 @@ function act(){
 
 function resetRead(){
  picks.clear();royal.clear();review=false;phase='king';message=royalResult='';drag=null;
+ observing=Boolean(seriesExposure);
  phaseStart=performance.now();setup();
- if(seriesExposure)kingTimer=setTimeout(()=>grid.classList.add('king-mask'),seriesExposure);
+ if(observing)kingTimer=setTimeout(()=>{
+  observing=false;
+  grid.classList.add('king-mask');
+  paint();
+  el('action').focus();
+ },seriesExposure);
 }
 function open(){
  get('link-roles').hidden=true;
  totals={expected:0,found:0,falseCount:0,axes:[],ms:0,emptyResponse:false,emptyChecks:{correct:0,total:0}};
- pairs=[0,1].map(()=>({royal:new Set(),picks:new Set()}));({picks,royal}=pairs[0]);opponentKing=false;grid.classList.add('king-board');
+ pairs=[0,1].map(()=>({picks:new Set(),royal:new Set()}));
+ opponentKing=single()&&firstKingSide(current,results.length);
+ ({picks,royal}=pairs[Number(opponentKing)]);
+ observing=false;
+ grid.classList.add('king-board');
  get('arrow').replaceChildren();get('test-review').replaceChildren();
  get('action').parentElement.querySelector('.flash-challenge')?.remove();
  for(const id of ['clear','skip','none','source','play-step','selection-count'])get(id).hidden=true;
@@ -3071,7 +3180,19 @@ if(rewardDemo&&new URLSearchParams(location.search).get('format')==='mobile'){
  document.body.replaceChildren(frame);
 }
 else if(rewardDemo)showRewardAnimationDemo();
-else if(new URLSearchParams(location.search).get('apercu')==='recompenses')showRewardGallery();
+else if(levelDemo){
+ const params=new URLSearchParams(location.search);
+ const level=Number(params.get('niveau')),exercise=Number(params.get('exercice'));
+ saved=blankProfile('Aperçu');
+ saved.path={...pathState({}),level:maxLevel,complete:true,completedStages:[...pathOrder]};
+ freeLevel=freeStatsLevel=Number.isInteger(level)&&level>=1&&level<=maxLevel?level:1;
+ get('exercise').value=String(pathOrder.includes(exercise)?exercise:6);
+ const account=get('open-account');
+ account.textContent='Aperçu des niveaux';
+ account.disabled=true;
+ start('vision');
+}
+else if(previewType==='recompenses')showRewardGallery();
 else{refreshProfiles();start('train');}
 
 
