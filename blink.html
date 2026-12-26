@@ -2616,6 +2616,7 @@ function drawRewards(){
   const th=document.createElement('th');th.textContent=label;header.append(th);
  }
  const body=table.createTBody(),visits=[...(saved.archives??[]).flatMap(c=>c.visits??[]),...saved.visits];
+ const compactSeconds=ms=>Math.min(999,Math.ceil(ms/1000))+'s';
  for(let level=1;level<=available;level++){
  const ms=freeExposure(level);
  const row=body.insertRow(),timing=document.createElement('th');
@@ -2623,18 +2624,32 @@ function drawRewards(){
  timing.scope='row';timing.className='reward-row-label';timing.textContent='Niveau '+level;
  const duration=document.createElement('small');duration.textContent=ms?durationName(ms):'Visible';timing.append(duration);row.append(timing);
  for(const st of pathOrder){
-   const candidates=visits.filter(v=>v.mode==='vision'&&(v.level??1)===level&&v.exposure===ms&&v.stage===st);
+   const candidates=visits.filter(v=>v.mode==='vision'&&(v.level??1)===level&&v.exposure===ms&&v.stage===st&&v.total===freeSeriesLength(st));
    const retained=saved.retainedRewards?.[[level,ms,st].join('|')];
    const rank=Math.max(retained?.rank??0,...candidates.map(medalRank));
-   const wins=candidates.filter(v=>medalRank(v)===3&&v.elapsedMs>0);
-   const best=Math.min(retained?.record??Infinity,...wins.map(v=>v.elapsedMs));
-   const record=!ms&&Number.isFinite(best)?(best>=999000?'999 s':responseDuration(best)):'';
+   const next=rank<3?freeGalonGoal(st,level,rank+1,ms):null;
+   let time='',timeLabel='';
+   if(next?.maxMs){
+    const elapsed=candidates.at(-1)?.elapsedMs;
+    const lastTime=Number.isFinite(elapsed)&&elapsed>=0?compactSeconds(elapsed):'';
+    const target=compactSeconds(next.maxMs);
+    time=(lastTime||'—')+'/'+target;
+    timeLabel=(lastTime?'Dernière série : '+lastTime+' · ':'')+'Objectif du prochain galon : '+target;
+   }else if(!ms&&rank===3){
+    const wins=candidates.filter(v=>medalRank(v)===3&&Number.isFinite(v.elapsedMs)&&v.elapsedMs>0);
+    const best=Math.min(retained?.record??Infinity,...wins.map(v=>v.elapsedMs));
+    if(Number.isFinite(best)){
+     time=compactSeconds(best);
+     timeLabel='Meilleur temps : '+time;
+    }
+   }
    const b=document.createElement('button');b.type='button';b.className='reward-cell rank-'+rank;
    b.append(heraldry(st,level,rank));
-   if(record){const detail=document.createElement('small');detail.textContent=record;b.append(detail);}
-   b.setAttribute('aria-label',exerciseNames[st]+', niveau '+level+', '+duration.textContent+', '+(['sans médaille','bronze','argent','or'][rank]));
-   if(rank<3)b.title=freeGalonConditions(freeGalonGoal(st,level,rank+1,ms)).join(' · ');
-    b.disabled=rewardDemo;b.onclick=()=>launchReward(()=>{freeLevel=freeStatsLevel=level;get('exercise').value=String(st);start('vision');});
+   if(time){const detail=document.createElement('small');detail.textContent=time;b.append(detail);}
+   const label=exerciseNames[st]+', niveau '+level+', '+duration.textContent+', '+(['sans médaille','bronze','argent','or'][rank]);
+   b.setAttribute('aria-label',timeLabel?label+' · '+timeLabel:label);
+   if(next)b.title=[timeLabel,...freeGalonConditions(next)].filter(Boolean).join(' · ');
+   b.disabled=rewardDemo;b.onclick=()=>launchReward(()=>{freeLevel=freeStatsLevel=level;get('exercise').value=String(st);start('vision');});
    row.insertCell().append(b);
  }
  }
