@@ -169,6 +169,8 @@ nav[aria-label="Navigation du jeu"] button{min-width:0;max-width:100%;padding:5p
 .rewards-levels{display:grid;gap:6px;padding-inline-start:1.4rem}
 #rewards{width:min(860px,calc(100% - 16px))}.shield{position:relative}.galons{position:absolute;left:0;right:0;bottom:5px;display:flex;justify-content:center;gap:1px}.galons i{width:3px;height:3px;background:#29231b;border-radius:50%}.badge-levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:5px}.reward-cell{width:100%;display:grid;justify-items:center;gap:2px;padding:5px;font-size:.84rem}.shield{background:#46423e;color:#d5d0c9;clip-path:polygon(0 0,100% 0,94% 65%,50% 100%,6% 65%);width:24px;height:26px;text-align:center;font-weight:800}.rank-1 .shield{background:#ae754d;color:#261c17}.rank-2 .shield{background:#c1c9d1;color:#24303a}.rank-3 .shield{background:#e8b954;color:#453212}.reward-cell small{font-size:.72rem}.reward-scroll{overflow:auto}.reward-grid{width:100%;border-spacing:3px;font-size:.82rem}.reward-grid th{font-size:.78rem}.reward-grid thead th{text-align:center;vertical-align:middle}.reward-grid td{min-width:60px}
 #board.king-board{touch-action:none;user-select:none}
+.king-board .sq.king-focus{outline:3px solid #fff4e7;outline-offset:-4px}
+.king-clock{font-variant-numeric:tabular-nums;white-space:nowrap}
 .sq.target-undo{touch-action:pan-y pinch-zoom;user-select:none;-webkit-touch-callout:none}
 .sq .check-count{position:absolute;z-index:1;top:3px;right:3px;min-width:1.35em;padding:.16em .28em;box-sizing:border-box;border-radius:999px;background:#282335;color:#fff4e7;font:700 clamp(9px,1.65vw,13px)/1 system-ui;text-align:center;pointer-events:none}#board.king-mask .piece{visibility:hidden}
 .sq[data-light]:not([data-light="0"]){border:0;border-radius:0;box-shadow:inset 0 0 0 2px #f0d9b5}
@@ -566,7 +568,7 @@ function cleanProfile(input) {
  player.seen = Object.fromEntries(Object.entries(input.seen ?? {}).slice(0,3000).filter(([fen,n])=>validFen(fen)&&Number.isInteger(n)&&n>=0));
  player.visits = (Array.isArray(input.visits)? input.visits : []).slice(-400).filter(v=>v&&['train','vision','test','assessment'].includes(v.mode)&&
   typeof v.date==='string'&&Number.isInteger(v.correct)&&Number.isInteger(v.total)&&v.total>0);
- player.retainedRewards=Object.fromEntries(Object.entries(input.retainedRewards??{}).filter(([key,row])=>/^(?:3\|)?\d+\|\d+\|[1246]$/.test(key)&&[1,2,3].includes(row?.rank)&&(row.record===null||Number.isFinite(row.record)&&row.record>0)));
+ player.retainedRewards=Object.fromEntries(Object.entries(input.retainedRewards??{}).filter(([key,row])=>/^(?:[34]\|)?\d+\|\d+\|[1246]$/.test(key)&&[1,2,3].includes(row?.rank)&&(row.record===null||Number.isFinite(row.record)&&row.record>0)));
  player.testOffset = Number.isInteger(input.testOffset) ? Math.max(0,Math.min(testBank.length,input.testOffset)) : 0;
  player.useBank = Boolean(input.useBank && player.bank.length);
  player.probes=Array.isArray(input.probes)?input.probes.filter(validFen):[];
@@ -891,22 +893,27 @@ function progressPath(player, objectives, axes) {
  player.path=p;
  return passed;
 }
-// Each row is [exposure in ms, exercise-specific limits]. Sequential readings
-// in Cases d’échec use a separate exposure for each king.
+// Each row is [exposure in ms, exercise-specific limits].
+// Cases d’échec uses that duration for each observation phase at levels 2–4.
 const exerciseLevels={
- 6:[[0,2],[0,2],[30000,4],[15000,4],[12000,4],[24000,4],[20000,4],[20000,5],[16000,5],[12000,5]],
+ 6:[[0,2],[15000,2],[15000,2],[15000,2],[30000,2],[20000,2],[15000,2],[15000,3],[10000,3],[5000,3]],
  1:[[0,1],[0,2],[0,3],[12000,3],[10000,3],[8000,3],[8000,3],[6000,3],[5000,3],[4000,3]],
  4:[[0,1,1],[0,1,2],[0,2,3],[12000,2,3],[10000,2,3],[0,2,4],[14000,2,4],[12000,2,4],[10000,2,4],[10000,3,5]],
  2:[[0,1,3],[0,2,5],[0,2,6],[16000,2,6],[14000,2,6],[12000,2,6],[0,2,6],[16000,2,6],[14000,2,6],[14000,3,8]]
 };
 const legacyLevelTiming=[0,0,10000,8000,6500,5000,4000,3000,2200,1500];
 const exerciseExposure=(exercise,level)=>(exerciseLevels[exercise]?.[level-1]??[])[0]??legacyLevelTiming[level-1];
-const kingReading=level=>{
- if(level===1)return 'single';
- return level===3||level>=6?'together':'sequential';
-};
-const previousKingExposure={3:0,4:30000,5:24000};
+const kingReadingVersion=2;
+const kingReading=level=>level===3?'sequential':'together';
+function kingReadingSteps(level,whiteKingSide){
+ const shared=level!==3;
+ const sides=shared?[null]:[whiteKingSide,!whiteKingSide];
+ return ['king','pieces'].flatMap(phase=>sides.map(side=>({
+  phase,side,exposure:phase==='king'||level<=4
+ })));
+}
 const kingChecksLimit=level=>exerciseLevels[6][level-1][1];
+const timedFreeGalon=(stage,level,exposure)=>!exposure||stage===6&&level===2;
 const freeAvailableLevel=()=>Math.min(maxLevel,completedLevel()+1);
 let freeLevel=1,freeStatsLevel=1,sessionLevel=1,rewardLevel=1;
 function currentPathVisit(visit){
@@ -937,16 +944,18 @@ function levelPicker(){
 }
 function exposureLabel(exercise,level,ms){
  if(!ms)return 'Pièces visibles';
- return durationName(ms)+(exercise===6&&kingReading(level)==='sequential'?' par roi':'');
+ const perPhase=exercise!==6?'':level===3?' par roi et par phase':level<=4?' par phase':'';
+ return durationName(ms)+perPhase;
 }
 function freeConditions(exercise,level){
  const ms=exerciseExposure(exercise,level);
- const duration=ms?durationName(ms)+' d’observation'+(exercise===6&&kingReading(level)==='sequential'?' par roi':'')+' · Puis les pièces sont masquées':'Pièces visibles pendant la réponse';
  if(exercise===6){
-  const reading=kingReading(level);
-  const scope=reading==='single'?'Un seul roi par position':reading==='sequential'?'Les deux rois l’un après l’autre':'Les deux rois ensemble';
-  return duration+' · '+scope+' · Jusqu’à '+kingChecksLimit(level)+' coups d’échec par position';
+  const scope=level===3?'Un roi à la fois':'Les deux rois ensemble';
+  const timing=level<=2?'Trace en regardant':'Trace après le masquage';
+  const exposure=level>=5?'Une seule observation':level>=3?'Nouvelle observation pour les pièces':'';
+  return [scope,exposureLabel(exercise,level,ms),timing,exposure,'Jusqu’à '+kingChecksLimit(level)+' coups d’échec par position'].filter(Boolean).join(' · ');
  }
+ const duration=ms?durationName(ms)+' d’observation · Puis les pièces sont masquées':'Pièces visibles pendant la réponse';
  if(exercise===2||exercise===4){
   const both=bothCamps(exercise,level);
   const [,count,load]=exerciseLevels[exercise][level-1];
@@ -1059,9 +1068,6 @@ async function personalKingPositions(player,level,limit,active){
  }
  return eligible;
 }
-function firstKingSide(item,index){
- return (item.fen.split(' ')[1]==='b')!==(index%2===0);
-}
 function kingSeries(player,level,size,personal){
  const recent=weakAxes(player);
  const maxChecks=kingChecksLimit(level);
@@ -1089,27 +1095,21 @@ function kingSeries(player,level,size,personal){
   const alternative=select([...personal,...reserve].filter(hasCheck),1)[0]?.item;
   if(alternative)selected[selected.length-1]=alternative;
  }
- if(kingReading(level)==='together'){
-  const hasBoth=item=>item.moves.length>0&&item.ownChecks.length>0;
-  if(!selected.some(hasBoth)){
-   const personalChoice=select(personal.filter(hasBoth),1)[0]?.item;
-   const slot=selected.findLastIndex(item=>!item.personal);
-   if(personalChoice)selected[slot>=0?slot:selected.length-1]=personalChoice;
-   else if(slot>=0){
-    const reserveChoice=select(reserve.filter(hasBoth),1)[0]?.item;
-    if(reserveChoice)selected[slot]=reserveChoice;
-   }
+ const hasBoth=item=>item.moves.length>0&&item.ownChecks.length>0;
+ if(!selected.some(hasBoth)){
+  const personalChoice=select(personal.filter(hasBoth),1)[0]?.item;
+  const slot=selected.findLastIndex(item=>!item.personal);
+  if(personalChoice&&selected.length)selected[slot>=0?slot:selected.length-1]=personalChoice;
+  else if(slot>=0){
+   const reserveChoice=select(reserve.filter(hasBoth),1)[0]?.item;
+   if(reserveChoice)selected[slot]=reserveChoice;
   }
- }
- if(level===1&&!selected.some((item,index)=>(firstKingSide(item,index)?item.ownChecks:item.moves).length)){
-  const index=selected.findIndex(hasCheck);
-  if(index>=0&&(index^1)<selected.length)[selected[index],selected[index^1]]=[selected[index^1],selected[index]];
  }
  return selected;
 }
 function start(nextMode, challenge=null, selectedExposure=Number(get('duration').value)) {
  const request=++seriesRequest;
- stopKingExposure();
+ kingExercise.close();
  clearTimeout(timer);
  flashChallenge=challenge;
  pathResult=null;
@@ -1861,7 +1861,7 @@ function recordResult(restarted=false){
 
   const flashObjectives=flashChallenge?stageObjectives(n,results.length,found,expected,falseCount):null;
   if(flashObjectives)pathResult={objectives:flashObjectives,passed:flashObjectives.every(row=>row.met)};
-  saved.visits.push({device:inputDevices.size===1?[...inputDevices][0]:inputDevices.size?'mixed':'unknown',probe:results.find(r=>r.probe)?.ok,scoreVersion:2,flashPassed:flashObjectives?pathResult.passed:undefined,mode,stage,elapsedMs:sum('ms'),level:sessionLevel,exposure:seriesExposure,galonRule:mode==='vision'?3:undefined,kingChecksLimit:mode==='vision'&&stage===6&&sessionLevel===3?kingChecksLimit(sessionLevel):undefined,timedGalon:mode==='vision'&&!seriesExposure||undefined,axes,found,expected,falseCount,emptyResponses:emptyResponses(results),correct:n,total:results.length,date:new Date().toISOString(),
+  saved.visits.push({device:inputDevices.size===1?[...inputDevices][0]:inputDevices.size?'mixed':'unknown',probe:results.find(r=>r.probe)?.ok,scoreVersion:2,flashPassed:flashObjectives?pathResult.passed:undefined,mode,stage,elapsedMs:sum('ms'),level:sessionLevel,exposure:seriesExposure,galonRule:mode==='vision'?3:undefined,kingReadingVersion:stage===6?kingReadingVersion:undefined,timedGalon:mode==='vision'&&timedFreeGalon(stage,sessionLevel,seriesExposure)||undefined,axes,found,expected,falseCount,emptyResponses:emptyResponses(results),correct:n,total:results.length,date:new Date().toISOString(),
    ms:medianResponse(accurate)});
   if(mode==='train'&&!flashChallenge){
    const visit=saved.visits.at(-1);
@@ -1934,10 +1934,10 @@ function removeHistory(kind,archive,report,level){
    if(!matches(v))return true;
    const rank=medalRank(v);
    if(rank){
-    const key=rewardKey(v.stage,v.level??1,v.exposure,v.galonRule!==3);
+    const key=rewardKey(v.stage,v.level??1,v.exposure,v.galonRule!==3,v.kingReadingVersion!==kingReadingVersion);
     const rewards=saved.retainedRewards??={};
     const previous=rewards[key]??{rank:0,record:null};
-    const time=rank===3&&v.elapsedMs>0?v.elapsedMs:null;
+    const time=rank===3&&v.elapsedMs>0&&(v.stage!==6||timedFreeGalon(v.stage,v.level??1,v.exposure))?v.elapsedMs:null;
     rewards[key]={rank:Math.max(previous.rank,rank),record:time===null?previous.record:Math.min(previous.record??Infinity,time)};
    }
    return false;
@@ -2484,11 +2484,11 @@ function freeVisitMatches(visit,stage,level){
 function currentFreeVisit(visit){
  const level=visit.level??1;
  return visit.galonRule===3&&visit.exposure===exerciseExposure(visit.stage,level)
-  &&(visit.stage!==6||level!==3||visit.kingChecksLimit===kingChecksLimit(level));
+  &&(visit.stage!==6||visit.kingReadingVersion===kingReadingVersion);
 }
-function rewardKey(stage,level,exposure,legacy){
+function rewardKey(stage,level,exposure,legacy,previous=false){
  const key=[level,exposure,stage].join('|');
- return legacy?key:'3|'+key;
+ return legacy?key:(stage===6&&!previous?'4|':'3|')+key;
 }
 function freeGalonGoal(stage,level,rank,exposure,legacy=false){
  const total=freeSeriesLength(stage,legacy),pathTotal=pathSeriesLength(stage,level,legacy);
@@ -2496,7 +2496,7 @@ function freeGalonGoal(stage,level,rank,exposure,legacy=false){
  const minimum=Math.ceil(path.correct*total/pathTotal);
  const correct=rank===3?total:rank===2?Math.max(minimum,stage===6?5:Math.ceil(.85*total)):minimum;
  const falseMax=rank===3||rank===2&&stage===6?0:Math.floor(path.falseMax*total/pathTotal);
- const maxMs=exposure?null:rank===3?total*5000:rank===2&&stage===6&&level<=2?45000:null;
+ const maxMs=!timedFreeGalon(stage,level,exposure)?null:rank===3?total*5000:rank===2&&stage===6&&level<=2?45000:null;
  return {total,correct,foundRate:path.foundRate,falseMax,maxMs};
 }
 function freeGalonConditions({correct,total,foundRate,falseMax,maxMs}){
@@ -2527,17 +2527,17 @@ function rewardProgress(stage,level,visits){
  const legacyKey=rewardKey(stage,level,legacyLevelTiming[level-1],true);
  const currentKey=rewardKey(stage,level,exerciseExposure(stage,level),false);
  const old=saved.retainedRewards?.[legacyKey],current=saved.retainedRewards?.[currentKey];
- const previousExposure=stage===6?previousKingExposure[level]:undefined;
- const previous=previousExposure===undefined?undefined:saved.retainedRewards?.[rewardKey(stage,level,previousExposure,false)];
- const progress={rank:Math.max(old?.rank??0,previous?.rank??0,current?.rank??0),record:current?.record??Infinity,
-  legacyRecord:Math.min(old?.record??Infinity,previous?.record??Infinity),last:null};
+ const previous=stage===6?Object.entries(saved.retainedRewards??{})
+  .filter(([key])=>key.startsWith('3|'+level+'|')&&key.endsWith('|6')).map(([,row])=>row):[];
+ const progress={rank:Math.max(old?.rank??0,current?.rank??0,...previous.map(row=>row?.rank??0)),record:current?.record??Infinity,
+  legacyRecord:Math.min(old?.record??Infinity,...previous.map(row=>row?.record??Infinity)),last:null};
  for(const visit of visits){
   if(!freeVisitMatches(visit,stage,level))continue;
   const rank=medalRank(visit);
   progress.rank=Math.max(progress.rank,rank);
   const legacy=!currentFreeVisit(visit);
   if(!legacy)progress.last=visit;
-  if(rank===3&&!visit.exposure&&Number.isFinite(visit.elapsedMs)&&visit.elapsedMs>0){
+  if(rank===3&&timedFreeGalon(stage,level,visit.exposure)&&Number.isFinite(visit.elapsedMs)&&visit.elapsedMs>0){
    const key=legacy?'legacyRecord':'record';
    progress[key]=Math.min(progress[key],visit.elapsedMs);
   }
@@ -2851,34 +2851,87 @@ kingBank.push(
  {"fen":"8/8/8/R2pP2k/8/8/8/K7 w - d6 0 2","moves":["e5d6"],"ownChecks":[],"checkingSquares":[["a5"],[]],"specialMoves":["e5d6"]},
  {"fen":"k7/8/8/8/3Pp3/8/4K3/8 b - d3 0 2","moves":["e4d3"],"ownChecks":[],"checkingSquares":[["d3"],[]],"specialMoves":["e4d3"]}
 );
-let kingTimer;
-function stopKingExposure(exit=true){clearTimeout(kingTimer);get('board').classList.remove('king-mask');if(exit)get('board').classList.remove('king-board');}
 const kingExercise=(()=>{const el=get;
-let review=false,awaitingStart=false,observing=false,drag=null;
-let picks=new Set(),royal=new Set();
-let pairs;
+let view='ready',drag=null;
+let picks,royal,pairs,steps,stepIndex;
 const together=()=>kingReading(sessionLevel)==='together';
-const single=()=>kingReading(sessionLevel)==='single';
-const lastKing=()=>single()||together()||opponentKing;
+const showing=()=>view==='observe'||view==='answer-visible'||view==='review';
+const canTrace=()=>view==='answer-visible'||view==='answer-hidden';
 function selectKing(side){
  opponentKing=side;king=Object.keys(board).find(s=>board[s]===((current.fen.split(' ')[1]==='b')!==side?'K':'k'));
  ({picks,royal}=pairs[Number(side)]);
 }
 function eachKing(fn){const previous=opponentKing;for(const side of [false,true]){selectKing(side);fn(side);}selectKing(previous);}
-let message='',phase='king',royalResult='';
+let message='',phase='king';
 let board,king,order,opponentKing=false;
 function checkingMoves(){return opponentKing?current.ownChecks:current.moves;}
-let totals,phaseStart;
+let totals,clock,clockFrame,visibleSince,remaining;
+const grid=el('board');
+function boardInView(){
+ const {top,right,bottom,left,width,height}=grid.getBoundingClientRect();
+ const viewport=window.visualViewport;
+ const x=viewport?.offsetLeft??0,y=viewport?.offsetTop??0;
+ const w=viewport?.width??document.documentElement.clientWidth;
+ const h=viewport?.height??document.documentElement.clientHeight;
+ const visibleWidth=Math.min(right,x+w)-Math.max(left,x);
+ const visibleHeight=Math.min(bottom,y+h)-Math.max(top,y);
+ return width>0&&height>0&&visibleWidth>=Math.min(width,w)-2&&visibleHeight>=Math.min(height,h)-2;
+}
+function sampleClock(now){
+ if(document.hidden||document.querySelector('dialog[open]')||!boardInView()){
+  visibleSince=null;
+  return false;
+ }
+ if(visibleSince!==null){
+  const elapsed=Math.max(0,now-visibleSince);
+  totals.ms+=seriesExposure?Math.min(remaining,elapsed):elapsed;
+  remaining=Math.max(0,remaining-elapsed);
+ }
+ visibleSince=now;
+ return true;
+}
+function updateClock(running){
+ if(!seriesExposure)return;
+ const label=' · '+Math.ceil(remaining/1000)+' s'+(running?'':' en pause');
+ if(clock.textContent!==label)clock.textContent=label;
+}
+function tickClock(now){
+ const running=sampleClock(now);
+ updateClock(running);
+ if(seriesExposure&&remaining===0){
+  stopClock();
+  if(view==='observe'){
+   view='answer-hidden';
+   paint();
+  }else finishStep();
+  el('action').focus({preventScroll:true});
+  return;
+ }
+ clockFrame=requestAnimationFrame(tickClock);
+}
+function stopClock(){
+ cancelAnimationFrame(clockFrame);
+ visibleSince=null;
+}
+function close(){
+ stopClock();
+ grid.classList.remove('king-mask','king-board');
+}
+document.addEventListener('visibilitychange',()=>{visibleSince=null;});
 function setup(){
  const [layout,side]=current.fen.split(' '),white=side==='b';
  board=piecesFromFen(layout);king=Object.keys(board).find(s=>board[s]===((white!==opponentKing)?'K':'k'));
  order=[...(white?'87654321':'12345678')].flatMap(r=>[...(white?'abcdefgh':'hgfedcba')].map(f=>f+r));
- el('status').textContent='Cases d’échec · '+(seriesExposure?exposureLabel(6,sessionLevel,seriesExposure)+' · ':'')+(results.length+1)+'/'+queue.length+' · Trait aux '+(side==='w'?'blancs':'noirs')+(current.personal?' · Mes parties':'');
+ clock=document.createElement('span');
+ clock.className='king-clock';
+ clock.setAttribute('aria-hidden','true');
+ el('status').replaceChildren('Cases d’échec · '+(results.length+1)+'/'+queue.length+' · Trait aux '+(side==='w'?'blancs':'noirs')+(current.personal?' · Mes parties':''),clock);
+ grid.classList.add('king-mask');
 
  el('board').replaceChildren();
  for(const [i,sq] of order.entries()){
   const b=document.createElement('button'),p=board[sq];b.dataset.square=sq;b.type='button';b.className='sq'+((i+Math.floor(i/8))%2?' dark':'');b.setAttribute('aria-label',sq);
-  if(p&&!awaitingStart){
+  if(p){
    const glyph=document.createElement('span');glyph.className='piece';glyph.setAttribute('aria-hidden','true');glyph.textContent=pieces[p];
    b.append(glyph);
    pieceImage(p).then(src=>{if(src){const img=new Image();img.className='piece';img.alt='';img.draggable=false;img.src=src;glyph.replaceWith(img);}});
@@ -2949,11 +3002,14 @@ function validStroke(from,to){
  return pathSquares(from,to).slice(1,-1).every(square=>!board[square]);
 }
 function submitStroke(from,to){
- if(review||!validStroke(from,to))return;
+ if(!canTrace()||!validStroke(from,to))return;
  if(phase==='king')toggle(royal,royalRay(to));
  else toggle(picks,from+to);
 }
 function paint(){
+ const review=view==='review',visible=showing();
+ grid.classList.toggle('king-mask',!visible);
+ clock.hidden=view!=='observe'&&(view!=='answer-visible'||!seriesExposure);
  const colors=new Map(),arrivals=new Map();
  function shade(from,to){
   const piece=board[from];
@@ -2961,7 +3017,7 @@ function paint(){
   for(const square of pathSquares(from,to).slice(1))colors.set(square,color);
  }
  function shadeSide(){
-  for(const end of (phase==='king'?royal:expectedRays()))shade(king,end);
+  for(const end of (review?expectedRays():phase==='king'?royal:[]))shade(king,end);
  }
  function shadeChecks(){
   if(phase==='king')return;
@@ -2973,12 +3029,14 @@ function paint(){
    arrivals.set(to,origins);
   }
  }
- if(together()){
-  eachKing(shadeSide);
-  eachKing(shadeChecks);
- }else{
-  shadeSide();
-  shadeChecks();
+ if(review||canTrace()){
+  if(together()||review){
+   eachKing(shadeSide);
+   eachKing(shadeChecks);
+  }else{
+   shadeSide();
+   shadeChecks();
+  }
  }
  if(drag&&validStroke(drag.from,drag.over)){
   const royalPreview=phase==='king';
@@ -2986,6 +3044,7 @@ function paint(){
  }
  for(const cell of el('board').children){
   const square=cell.dataset.square;
+  cell.classList.toggle('king-focus',!together()&&visible&&!review&&square===king);
   const count=arrivals.get(square)?.size??0;
   cell.dataset.light=count?3:colors.get(square)||0;
   const badge=cell.querySelector('.check-count');
@@ -3001,13 +3060,29 @@ function paint(){
    cell.setAttribute('aria-label',square+' · '+count+' pièces');
   }
  }
- const whiteKing=board[king]==='K';
- el('question').hidden=review;
+ const whiteKing=board[king]==='K',question=el('question');
+ question.hidden=review;
  if(!review){
-  const words=together()?(phase==='king'?'Depuis les deux rois, trace les lignes menant à un échec.':'Relie les pièces des deux camps à leurs cases d’échec.'):phase==='king'?'Depuis le roi '+campName(whiteKing)+', trace les lignes menant à un échec.':'Relie les pièces '+(whiteKing?'noires':'blanches')+' à leurs cases d’échec.';
-  el('question').textContent=words.replace('les deux rois','les rois blanc et noir').replace('des deux camps','blanches et noires').replace('des blancs et des noirs','blanches et noires');
-  insertCampIcons(el('question'));
+  const kings=together()?'les rois blanc et noir':'le roi '+campName(whiteKing);
+  const attackers=together()?'les pièces blanches et noires':'les pièces '+(whiteKing?'noires':'blanches');
+  const preparing=(view==='ready'||view==='observe')&&sessionLevel>2;
+  let words;
+  if(!preparing){
+   words=phase==='king'?'Depuis '+kings+', trace les lignes menant à un échec.':'Relie '+attackers+' à leurs cases d’échec.';
+  }else if(sessionLevel>=5){
+   words='Repère les lignes des deux rois et les coups d’échec.';
+  }else if(phase==='king'){
+   words='Repère les lignes d’échec pour '+kings+'.';
+  }else{
+   words='Repère les coups d’échec pour '+attackers+'.';
+  }
+  if(question.textContent!==words){
+   question.textContent=words;
+   insertCampIcons(question);
+  }
  }
+ const rules=el('king-rules');
+ rules.hidden=!visible||!rules.textContent;
  const feedback=el('feedback');
  if(feedback.dataset.message!==message||feedback.textContent!==message.split('\n').join('')){
   feedback.dataset.message=message;feedback.replaceChildren();
@@ -3022,12 +3097,11 @@ function paint(){
  const a=el('action'),choices=phase==='king'?royal:picks;
  const marked=together()?pairs.some(p=>(phase==='king'?p.royal:p.picks).size):choices.size;
  a.textContent=marked?'Valider':'Aucun échec';
- if(review)a.textContent=lastKing()?(results.length+1===queue.length?'Voir le bilan':'Position suivante'):'Lire le roi '+campName(board[king]!=='K');
- if(observing)a.textContent='Observe';
- if(awaitingStart)a.textContent='Commencer';
- a.disabled=observing;
+ if(review)a.textContent=results.length+1===queue.length?'Voir le bilan':'Position suivante';
+ if(view==='observe')a.textContent='Observe';
+ if(view==='ready')a.textContent=sessionLevel===1?'Commencer':'Observer';
+ a.disabled=view==='observe';
 }
-const grid=el('board');
 function hit(e){
  const square=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-square]')?.dataset.square;
  if(square||phase!=='king'||drag?.from!==king)return square;
@@ -3035,17 +3109,16 @@ function hit(e){
  const cell=(offset,size)=>Math.max(0,Math.min(7,Math.floor(8*offset/size)));
  return order[8*cell(e.clientY-rect.top,rect.height)+cell(e.clientX-rect.left,rect.width)];
 }
-grid.onpointerdown=e=>{if(stage!==6||!current||awaitingStart||observing||review||drag||e.button!==0)return;inputDevices.add(e.pointerType||'unknown');const from=hit(e);if(!from||!board[from])return;
+grid.onpointerdown=e=>{if(stage!==6||!current||!canTrace()||drag||e.button!==0)return;inputDevices.add(e.pointerType||'unknown');const from=hit(e);if(!from||!board[from])return;
  if(together()){const whitePlayer=current.fen.split(' ')[1]==='b',whitePiece=board[from]===board[from].toUpperCase();selectKing(phase==='king'?whitePlayer!==whitePiece:whitePlayer===whitePiece);}
  e.preventDefault();drag={id:e.pointerId,from,over:from};grid.setPointerCapture(e.pointerId);};
 grid.onpointermove=e=>{if(drag?.id===e.pointerId){const over=hit(e);if(over!==drag.over){drag.over=over;paint();}}};
 grid.onpointerup=e=>{if(drag?.id!==e.pointerId)return;const from=drag.from,to=hit(e);drag=null;submitStroke(from,to);paint();};
 grid.onpointercancel=()=>{if(drag){drag=null;paint();}};
-function finishPosition(){
+function scoreKing(){
  const rays=expectedRays(),checks=new Set(checkingMoves());
  const errors=(given,expected)=>[...expected].filter(x=>!given.has(x)).length+[...given].filter(x=>!expected.has(x)).length;
  const faults=errors(royal,rays)+errors(picks,checks);
- const tried=phase==='pieces';
  for(const [label,given,expected] of [['Lignes du roi',royal,rays],['Coups d’échec',picks,checks]]){
   totals.falseCount+=[...given].filter(k=>!expected.has(k)).length;
   for(const k of expected){
@@ -3057,64 +3130,73 @@ function finishPosition(){
    }
   }
  }
- if(!checks.size||!royal.size||(tried&&!picks.size)){totals.emptyChecks.total++;if(!checks.size&&!faults)totals.emptyChecks.correct++;}
+ if(!checks.size||!royal.size||!picks.size){
+  totals.emptyChecks.total++;
+  if(!checks.size&&!faults)totals.emptyChecks.correct++;
+ }
  if(!checks.size){totals.expected++;if(!faults)totals.found++;}
- if(!together())totals.ms+=Math.max(0,performance.now()-phaseStart);
- stopKingExposure(false);
- review=true;phase='pieces';
  const verdict=faults?'Lecture manquée · '+faults+' faute'+(faults>1?'s':''):checks.size?'Lecture exacte':'Exact · Aucun échec';
- message=checks.size||faults?[verdict,royalResult,compare('Échecs',picks,checks)].join('\n'):verdict;
- if(!seriesExposure&&!together()&&lastKing())message+='\nTemps de réponse : '+responseDuration(totals.ms);
+ return checks.size||faults?[verdict,compare('Lignes du roi',royal,rays),compare('Échecs',picks,checks)].join('\n'):verdict;
 }
-function act(){
- if(observing)return;
- if(awaitingStart){awaitingStart=false;resetRead();return;}
- if(review){
-  if(lastKing()){
-   totals.ok=totals.found===totals.expected&&!totals.falseCount;
-   results.push(totals);recordResult();stopKingExposure();next();return;
-  }
-  selectKing(true);resetRead();return;
- }
- if(together()){
-  const rayResults=[];
-  eachKing(side=>rayResults.push((side?'Roi adverse':'Ton roi')+' · '+compare('Lignes',royal,expectedRays())));
-  if(phase==='king'&&pairs.some(p=>p.royal.size)&&(current.moves.length||current.ownChecks.length)){
-   message=rayResults.join('\n');phase='pieces';paint();return;
-  }
-  const triedPhase=phase,lines=[];
-  eachKing(side=>{phase=triedPhase;royalResult=rayResults[Number(side)];finishPosition();lines.push((side?'Roi adverse':'Ton roi')+' · '+message);});
-  totals.ms+=Math.max(0,performance.now()-phaseStart);message=lines.join('\n');if(!seriesExposure)message+='\nTemps de réponse : '+responseDuration(totals.ms);paint();return;
- }
- const moves=checkingMoves();
- if(phase==='king'){
-  royalResult=compare('Lignes du roi',royal,expectedRays());
-  if(!royal.size||!moves.length)finishPosition();
-  else{phase='pieces';message=royalResult;}
+function reviewPosition(){
+ const lines=[];
+ eachKing(()=>{lines.push('Roi '+campName(board[king]==='K')+' · '+scoreKing());});
+ if(sessionLevel<=2)lines.push('Temps avec les pièces visibles : '+responseDuration(totals.ms));
+ message=lines.join('\n');
+ view='review';
+}
+function finishStep(){
+ drag=null;
+ const next=steps[++stepIndex];
+ if(!next){
+  stopClock();
+  reviewPosition();
  }else{
-  finishPosition();
+  phase=next.phase;
+  selectKing(next.side??false);
+  if(sessionLevel!==1){
+   stopClock();
+   view=next.exposure?'ready':'answer-hidden';
+  }
  }
  paint();
-};
-
-function resetRead(){
- picks.clear();royal.clear();review=false;phase='king';message=royalResult='';drag=null;
- observing=Boolean(seriesExposure);
- phaseStart=performance.now();setup();
- if(observing)kingTimer=setTimeout(()=>{
-  observing=false;
-  grid.classList.add('king-mask');
-  paint();
-  el('action').focus();
- },seriesExposure);
 }
+function act(){
+ if(view==='ready'){
+  view=sessionLevel<=2?'answer-visible':'observe';
+  remaining=seriesExposure;
+  paint();
+  if(!boardInView())grid.scrollIntoView({block:'center',behavior:'instant'});
+  updateClock(boardInView());
+  clockFrame=requestAnimationFrame(tickClock);
+  return;
+ }
+ if(view==='review'){
+  totals.ok=totals.found===totals.expected&&!totals.falseCount;
+  results.push(totals);
+  recordResult();
+  close();
+  next();
+  return;
+ }
+ if(canTrace()){
+  if(view==='answer-visible')sampleClock(performance.now());
+  finishStep();
+ }
+}
+
 function open(){
  get('link-roles').hidden=true;
  totals={expected:0,found:0,falseCount:0,axes:[],ms:0,emptyResponse:false,emptyChecks:{correct:0,total:0}};
  pairs=[0,1].map(()=>({picks:new Set(),royal:new Set()}));
- opponentKing=single()&&firstKingSide(current,results.length);
+ steps=kingReadingSteps(sessionLevel,current.fen.split(' ')[1]==='w');
+ stepIndex=0;
+ phase=steps[0].phase;
+ opponentKing=steps[0].side??false;
  ({picks,royal}=pairs[Number(opponentKing)]);
- observing=false;
+ view='ready';
+ message='';
+ drag=null;
  grid.classList.add('king-board');
  get('arrow').replaceChildren();get('test-review').replaceChildren();
  get('action').parentElement.querySelector('.flash-challenge')?.remove();
@@ -3134,14 +3216,10 @@ function open(){
  get('question').hidden=get('action').hidden=false;
  get('action').disabled=false;
  get('exercise').disabled=get('duration').disabled=mode!=='vision';
- awaitingStart=results.length===0;
  drawPathMap();drawStats();
- if(awaitingStart){
-  review=false;phase='king';message=royalResult='';drag=null;
-  setup();
- }else resetRead();
+ setup();
 }
-return {open,act};
+return {open,act,close};
 })();
 function showRewardGallery(){
  const dialog=get('rewards'), root=get('reward-levels');
