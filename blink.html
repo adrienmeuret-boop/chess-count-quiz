@@ -568,7 +568,7 @@ function cleanProfile(input) {
  player.seen = Object.fromEntries(Object.entries(input.seen ?? {}).slice(0,3000).filter(([fen,n])=>validFen(fen)&&Number.isInteger(n)&&n>=0));
  player.visits = (Array.isArray(input.visits)? input.visits : []).slice(-400).filter(v=>v&&['train','vision','test','assessment'].includes(v.mode)&&
   typeof v.date==='string'&&Number.isInteger(v.correct)&&Number.isInteger(v.total)&&v.total>0);
- player.retainedRewards=Object.fromEntries(Object.entries(input.retainedRewards??{}).filter(([key,row])=>/^(?:[34]\|)?\d+\|\d+\|[1246]$/.test(key)&&[1,2,3].includes(row?.rank)&&(row.record===null||Number.isFinite(row.record)&&row.record>0)));
+ player.retainedRewards=Object.fromEntries(Object.entries(input.retainedRewards??{}).filter(([key,row])=>/^(?:[345]\|)?\d+\|\d+\|[1246]$/.test(key)&&[1,2,3].includes(row?.rank)&&(row.record===null||Number.isFinite(row.record)&&row.record>0)));
  player.testOffset = Number.isInteger(input.testOffset) ? Math.max(0,Math.min(testBank.length,input.testOffset)) : 0;
  player.useBank = Boolean(input.useBank && player.bank.length);
  player.probes=Array.isArray(input.probes)?input.probes.filter(validFen):[];
@@ -896,14 +896,14 @@ function progressPath(player, objectives, axes) {
 // Each row is [exposure in ms, exercise-specific limits].
 // Cases d’échec uses that duration for each observation phase at levels 2–4.
 const exerciseLevels={
- 6:[[0,2],[15000,2],[15000,2],[15000,2],[30000,2],[20000,2],[15000,2],[15000,3],[10000,3],[5000,3]],
+ 6:[[0],[20000],[15000],[20000],[40000],[30000],[24000],[20000],[12000],[5000]],
  1:[[0,1],[0,2],[0,3],[12000,3],[10000,3],[8000,3],[8000,3],[6000,3],[5000,3],[4000,3]],
  4:[[0,1,1],[0,1,2],[0,2,3],[12000,2,3],[10000,2,3],[0,2,4],[14000,2,4],[12000,2,4],[10000,2,4],[10000,3,5]],
  2:[[0,1,3],[0,2,5],[0,2,6],[16000,2,6],[14000,2,6],[12000,2,6],[0,2,6],[16000,2,6],[14000,2,6],[14000,3,8]]
 };
 const legacyLevelTiming=[0,0,10000,8000,6500,5000,4000,3000,2200,1500];
 const exerciseExposure=(exercise,level)=>(exerciseLevels[exercise]?.[level-1]??[])[0]??legacyLevelTiming[level-1];
-const kingReadingVersion=2;
+const kingReadingVersion=3;
 const kingReading=level=>level===3?'sequential':'together';
 function kingReadingSteps(level,whiteKingSide){
  const shared=level!==3;
@@ -912,7 +912,7 @@ function kingReadingSteps(level,whiteKingSide){
   phase,side,exposure:phase==='king'||level<=4
  })));
 }
-const kingChecksLimit=level=>exerciseLevels[6][level-1][1];
+const checksPerKing=4;
 const timedFreeGalon=(stage,level,exposure)=>!exposure||stage===6&&level===2;
 const freeAvailableLevel=()=>Math.min(maxLevel,completedLevel()+1);
 let freeLevel=1,freeStatsLevel=1,sessionLevel=1,rewardLevel=1;
@@ -953,7 +953,7 @@ function freeConditions(exercise,level){
   const scope=level===3?'Un roi à la fois':'Les deux rois ensemble';
   const timing=level<=2?'Trace en regardant':'Trace après le masquage';
   const exposure=level>=5?'Une seule observation':level>=3?'Nouvelle observation pour les pièces':'';
-  return [scope,exposureLabel(exercise,level,ms),timing,exposure,'Jusqu’à '+kingChecksLimit(level)+' coups d’échec par position'].filter(Boolean).join(' · ');
+  return [scope,exposureLabel(exercise,level,ms),timing,exposure,'Jusqu’à '+checksPerKing+' coups d’échec par roi'].filter(Boolean).join(' · ');
  }
  const duration=ms?durationName(ms)+' d’observation · Puis les pièces sont masquées':'Pièces visibles pendant la réponse';
  if(exercise===2||exercise===4){
@@ -1014,6 +1014,43 @@ function levelBank(bank,stage,level){
  }
  return [...preferred,...others];
 }
+// A straight royal ray is identified by its last visible square. Knight jumps
+// use their landing square, since they have no intermediate squares.
+function royalRay(board,king,square){
+ const dx=square.charCodeAt(0)-king.charCodeAt(0),dy=Number(square[1])-Number(king[1]);
+ if(Math.abs(dx*dy)===2)return square;
+ if((!dx&&!dy)||(dx&&dy&&Math.abs(dx)!==Math.abs(dy)))return null;
+ let x=king.charCodeAt(0),y=Number(king[1]),end=null;
+ while(true){
+  x+=Math.sign(dx);y+=Math.sign(dy);
+  if(x<97||x>104||y<1||y>8)break;
+  end=String.fromCharCode(x)+y;
+  if(board[end])break;
+ }
+ return end;
+}
+function kingCheckingSquares(position,index){
+ return position.checkingSquares?.[index]??(index===0?position.moves:position.ownChecks).map(move=>move.slice(2));
+}
+const kingReadingLoads=new WeakMap();
+function fitsKingPosition(position,level){
+ const {fen,moves,ownChecks}=position;
+ if(moves.length>checksPerKing||ownChecks.length>checksPerKing)return false;
+ if(level<=4)return true;
+ if(!kingReadingLoads.has(position)){
+  const [layout,turn]=fen.split(' '),board=piecesFromFen(layout);
+  const kings=turn==='w'?['k','K']:['K','k'];
+  const rays=kings.reduce((count,piece,index)=>{
+   const king=Object.keys(board).find(square=>board[square]===piece);
+   const lines=kingCheckingSquares(position,index).map(square=>royalRay(board,king,square)).filter(Boolean);
+   return count+new Set(lines).size;
+  },0);
+  const origins=new Set([...moves,...ownChecks].map(move=>move.slice(0,2))).size;
+  kingReadingLoads.set(position,{rays,origins});
+ }
+ const {rays,origins}=kingReadingLoads.get(position);
+ return rays<=(level>=9?3:4)&&origins<=3;
+}
 const personalKingCache=new WeakMap();
 function kingPosition(item,Chess){
  const turn=item.turn==='w'||item.turn==='b'?item.turn:item.white?'b':'w';
@@ -1053,7 +1090,7 @@ async function personalKingPositions(player,level,limit,active){
  if(!active())return [];
  const ranked=player.bank.map(item=>({item,seen:player.seen[item.fen]??0,random:Math.random()}))
   .sort((a,b)=>a.seen-b.seen||a.random-b.random);
- const eligible=[],layouts=new Set(),maxChecks=kingChecksLimit(level);
+ const eligible=[],layouts=new Set();
  for(const [index,{item}] of ranked.entries()){
   if(index&&index%12===0){
    await new Promise(resolve=>setTimeout(resolve,0));
@@ -1062,7 +1099,7 @@ async function personalKingPositions(player,level,limit,active){
   if(layouts.has(item.fen))continue;
   if(!personalKingCache.has(item))personalKingCache.set(item,kingPosition(item,Chess));
   const position=personalKingCache.get(item);
-  if(!position||position.moves.length+position.ownChecks.length>maxChecks)continue;
+  if(!position||!fitsKingPosition(position,level))continue;
   eligible.push(position);layouts.add(item.fen);
   if(eligible.length>=limit*3)break;
  }
@@ -1070,7 +1107,7 @@ async function personalKingPositions(player,level,limit,active){
 }
 function kingSeries(player,level,size,personal){
  const recent=weakAxes(player);
- const maxChecks=kingChecksLimit(level);
+ personal=personal.filter(item=>fitsKingPosition(item,level));
  const score=item=>{
   const board=piecesFromFen(item.fen.split(' ')[0]);
   return Math.max(0,...[...item.moves,...item.ownChecks].map(m=>{
@@ -1087,22 +1124,25 @@ function kingSeries(player,level,size,personal){
  };
  const chosen=select(personal,size);
  const layouts=new Set(chosen.map(({item})=>item.fen.split(' ')[0]));
- const reserve=[...new Map(kingBank.filter(item=>item.moves.length+item.ownChecks.length<=maxChecks&&!layouts.has(item.fen.split(' ')[0]))
+ const reserve=[...new Map(kingBank.filter(item=>fitsKingPosition(item,level)&&!layouts.has(item.fen.split(' ')[0]))
   .map(item=>[item.fen.split(' ')[0],item])).values()];
  const selected=[...chosen,...select(reserve,size-chosen.length)].sort((a,b)=>a.random-b.random).map(({item})=>item);
- const hasCheck=item=>item.moves.length+item.ownChecks.length>0;
- if(selected.length&&!selected.some(hasCheck)){
-  const alternative=select([...personal,...reserve].filter(hasCheck),1)[0]?.item;
-  if(alternative)selected[selected.length-1]=alternative;
- }
  const hasBoth=item=>item.moves.length>0&&item.ownChecks.length>0;
- if(!selected.some(hasBoth)){
-  const personalChoice=select(personal.filter(hasBoth),1)[0]?.item;
-  const slot=selected.findLastIndex(item=>!item.personal);
-  if(personalChoice&&selected.length)selected[slot>=0?slot:selected.length-1]=personalChoice;
-  else if(slot>=0){
-   const reserveChoice=select(reserve.filter(hasBoth),1)[0]?.item;
-   if(reserveChoice)selected[slot]=reserveChoice;
+ const hasChecks=item=>item.moves.length+item.ownChecks.length>0;
+ const severalForBoth=item=>hasBoth(item)&&item.moves.length+item.ownChecks.length>=3;
+ const slot=selected.findLastIndex(item=>!item.personal);
+ for(const accept of [severalForBoth,hasBoth,hasChecks]){
+  if(selected.some(accept))break;
+  const personalChoice=select(personal.filter(accept),1)[0]?.item;
+  if(personalChoice&&selected.length){
+   selected[slot>=0?slot:selected.length-1]=personalChoice;
+   break;
+  }
+  if(slot<0)continue;
+  const reserveChoice=select(reserve.filter(accept),1)[0]?.item;
+  if(reserveChoice){
+   selected[slot]=reserveChoice;
+   break;
   }
  }
  return selected;
@@ -1128,8 +1168,9 @@ function start(nextMode, challenge=null, selectedExposure=Number(get('duration')
  }
  seriesExposure=mode==='test'?chosen:challenge?.ms??exerciseExposure(stage,sessionLevel);
  get('duration-label').hidden=duration.hidden=mode!=='test';
- get('free-conditions').hidden=mode!=='vision';
- if(mode==='vision')get('free-conditions').textContent=freeConditions(stage,sessionLevel);
+ const showConditions=mode==='vision'||stage===6;
+ get('free-conditions').hidden=!showConditions;
+ if(showConditions)get('free-conditions').textContent=freeConditions(stage,sessionLevel);
  get('train').setAttribute('aria-pressed', String(mode === 'train'));
  get('vision').setAttribute('aria-pressed', String(mode === 'vision'));
  get('options').hidden = mode === 'train';
@@ -1934,7 +1975,7 @@ function removeHistory(kind,archive,report,level){
    if(!matches(v))return true;
    const rank=medalRank(v);
    if(rank){
-    const key=rewardKey(v.stage,v.level??1,v.exposure,v.galonRule!==3,v.kingReadingVersion!==kingReadingVersion);
+    const key=rewardKey(v.stage,v.level??1,v.exposure,v.galonRule!==3,v.kingReadingVersion??0);
     const rewards=saved.retainedRewards??={};
     const previous=rewards[key]??{rank:0,record:null};
     const time=rank===3&&v.elapsedMs>0&&(v.stage!==6||timedFreeGalon(v.stage,v.level??1,v.exposure))?v.elapsedMs:null;
@@ -2486,17 +2527,19 @@ function currentFreeVisit(visit){
  return visit.galonRule===3&&visit.exposure===exerciseExposure(visit.stage,level)
   &&(visit.stage!==6||visit.kingReadingVersion===kingReadingVersion);
 }
-function rewardKey(stage,level,exposure,legacy,previous=false){
+function rewardKey(stage,level,exposure,legacy,readingVersion=kingReadingVersion){
  const key=[level,exposure,stage].join('|');
- return legacy?key:(stage===6&&!previous?'4|':'3|')+key;
+ const scheme=stage===6&&readingVersion>=2?readingVersion+2:3;
+ return legacy?key:scheme+'|'+key;
 }
-function freeGalonGoal(stage,level,rank,exposure,legacy=false){
+function freeGalonGoal(stage,level,rank,exposure,legacy=false,readingVersion=kingReadingVersion){
  const total=freeSeriesLength(stage,legacy),pathTotal=pathSeriesLength(stage,level,legacy);
  const path=pathStageThresholds(stage,level,pathTotal);
  const minimum=Math.ceil(path.correct*total/pathTotal);
  const correct=rank===3?total:rank===2?Math.max(minimum,stage===6?5:Math.ceil(.85*total)):minimum;
  const falseMax=rank===3||rank===2&&stage===6?0:Math.floor(path.falseMax*total/pathTotal);
- const maxMs=!timedFreeGalon(stage,level,exposure)?null:rank===3?total*5000:rank===2&&stage===6&&level<=2?45000:null;
+ const timeFactor=stage===6&&level===2&&readingVersion>=3?2:1;
+ const maxMs=!timedFreeGalon(stage,level,exposure)?null:rank===3?total*5000*timeFactor:rank===2&&stage===6&&level<=2?45000*timeFactor:null;
  return {total,correct,foundRate:path.foundRate,falseMax,maxMs};
 }
 function freeGalonConditions({correct,total,foundRate,falseMax,maxMs}){
@@ -2517,7 +2560,7 @@ function medalRank(v){
   return v.correct>=Math.ceil(.65*v.total)?1:0;
  }
  for(const rank of [3,2,1]){
-  const goal=freeGalonGoal(v.stage,v.level??1,rank,v.exposure,legacy);
+  const goal=freeGalonGoal(v.stage,v.level??1,rank,v.exposure,legacy,v.kingReadingVersion??0);
   if(v.correct>=goal.correct&&v.found>=Math.ceil(v.expected*goal.foundRate)&&v.falseCount<=goal.falseMax&&
    (!goal.maxMs||Number.isFinite(v.elapsedMs)&&v.elapsedMs<=goal.maxMs))return rank;
  }
@@ -2528,7 +2571,7 @@ function rewardProgress(stage,level,visits){
  const currentKey=rewardKey(stage,level,exerciseExposure(stage,level),false);
  const old=saved.retainedRewards?.[legacyKey],current=saved.retainedRewards?.[currentKey];
  const previous=stage===6?Object.entries(saved.retainedRewards??{})
-  .filter(([key])=>key.startsWith('3|'+level+'|')&&key.endsWith('|6')).map(([,row])=>row):[];
+  .filter(([key])=>['3','4'].some(scheme=>key.startsWith(scheme+'|'+level+'|'))&&key.endsWith('|6')).map(([,row])=>row):[];
  const progress={rank:Math.max(old?.rank??0,current?.rank??0,...previous.map(row=>row?.rank??0)),record:current?.record??Infinity,
   legacyRecord:Math.min(old?.record??Infinity,...previous.map(row=>row?.record??Infinity)),last:null};
  for(const visit of visits){
@@ -2947,25 +2990,10 @@ function pathSquares(from,to){
  return Array.from({length:Math.max(Math.abs(dx),Math.abs(dy))+1},(_,i)=>
   String.fromCharCode(x+i*Math.sign(dx))+(y+i*Math.sign(dy)));
 }
-// A straight royal ray is identified by its last visible square. Knight jumps
-// use their landing square, since they have no intermediate squares.
-function royalRay(square){
- const dx=square.charCodeAt(0)-king.charCodeAt(0),dy=Number(square[1])-Number(king[1]);
- if(Math.abs(dx*dy)===2)return square;
- if((!dx&&!dy)||(dx&&dy&&Math.abs(dx)!==Math.abs(dy)))return null;
- let x=king.charCodeAt(0),y=Number(king[1]),end=null;
- while(true){
-  x+=Math.sign(dx);y+=Math.sign(dy);
-  if(x<97||x>104||y<1||y>8)break;
-  end=String.fromCharCode(x)+y;
-  if(board[end])break;
- }
- return end;
-}
 function toggle(set,key){if(set.has(key))set.delete(key);else set.add(key);}
 function expectedRays(){
- const squares=current.checkingSquares?.[Number(opponentKing)]??checkingMoves().map(move=>move.slice(2));
- return new Set(squares.map(royalRay).filter(Boolean));
+ const squares=kingCheckingSquares(current,Number(opponentKing));
+ return new Set(squares.map(square=>royalRay(board,king,square)).filter(Boolean));
 }
 function compare(label,guesses,expected){
  const missing=[...expected].filter(x=>!guesses.has(x)),extra=[...guesses].filter(x=>!expected.has(x));
@@ -2974,7 +3002,7 @@ function compare(label,guesses,expected){
 }
 function validStroke(from,to){
  if(!from||!to||from===to)return false;
- if(phase==='king')return from===king&&!!royalRay(to);
+ if(phase==='king')return from===king&&!!royalRay(board,king,to);
  const piece=board[from];
  if(!piece)return false;
  const white=piece===piece.toUpperCase();
@@ -3003,7 +3031,7 @@ function validStroke(from,to){
 }
 function submitStroke(from,to){
  if(!canTrace()||!validStroke(from,to))return;
- if(phase==='king')toggle(royal,royalRay(to));
+ if(phase==='king')toggle(royal,royalRay(board,king,to));
  else toggle(picks,from+to);
 }
 function paint(){
@@ -3040,7 +3068,7 @@ function paint(){
  }
  if(drag&&validStroke(drag.from,drag.over)){
   const royalPreview=phase==='king';
-  shade(drag.from,royalPreview?royalRay(drag.over):drag.over);
+  shade(drag.from,royalPreview?royalRay(board,king,drag.over):drag.over);
  }
  for(const cell of el('board').children){
   const square=cell.dataset.square;
